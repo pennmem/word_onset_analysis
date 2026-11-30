@@ -1,4 +1,4 @@
-"""plot_timing.py -- high-gamma waveforms and latencies behind the timing claims (proposal Figs. 2B-D, 3A-C, 3E, S2, S3).
+"""plot_timing.py -- high-gamma waveforms and latencies behind the timing claims (proposal Figs. 2B-D, 3A-B, S2-S3).
 
 Events and units as plot_variance_structure.py (event_mask; power in Cohen's d units: minus the session's mean ISI
 power, over the pooled SD). Per responsive electrode (plot_latency.responsive), the average curve of each condition
@@ -26,17 +26,27 @@ from plot_variance_structure import event_mask, pooled_sd, power_response, sessi
 
 # split -> (conditions, period): events split per session; period "pre" = the ISI window (its end),
 # "post" = after word onset, "both" = the two joined
-#   isi: session median ISI; isi_q: ISI quartiles (occipital); region: occipital subregion, all events
-#   occ_lat: session median of the event's occipital latency (mean over the subject's responsive occipital electrodes)
-SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "region": ("post",)}
-# waveform figures: name, split, lobes (one panel each), conditions (None: the 3 with most subjects; cuneus, 4th with 16, left out), period,
-# x shifted by the condition's mean ISI, legend title
-WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", False, "ISI"),     # 3A
-         ("offset_next", "isi_q", ["occipital"], ("0", "1", "2", "3"), "pre", False, "ISI"),                    # 3B
-         ("offset_prev", "isi_q", ["occipital"], ("0", "1", "2", "3"), "pre", True, "ISI"),                     # S2
-         ("propagation_waveforms", "occ_lat", fc.LOBES, ("early", "late"), "post", False, "occipital latency"),  # 2B
-         ("subregion_waveforms", "region", ["occipital"], None, "post", False, None)]                    # S3
+#   isi: session median ISI; isi_q: ISI quartiles (occipital); region: subregion, all events
+#   Each region's responsive electrodes are split into two random halves (seed 0), so no electrode sorts its own events:
+#   occ_lat: session median of the event's latency at occipital half 0; curves of every other electrode (occipital
+#     half 1 = the benchmark)
+#   held_lat: session median of the event's latency at the other half of the electrode's region
+SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",), "region": ("post",)}
+# FR1 / catFR1 design 750-1000 ms (+ screen timing); sessions with > 15% of ISIs beyond are the 800-1200 ms design ("wide")
+ISI_DESIGN_MS, WIDE_SHARE = 1040, 0.15
+# waveform figures: name, split, lobes (one panel each), conditions (None: subregions with >= MIN_SUBJECTS_ROI
+# subjects), period, x shifted by the condition's mean ISI (one per panel), legend title
+# name, split, panels' regions, conditions, period, x shift per panel, legend title, printed width in the proposal (in)
+WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", (False,), "ISI", 3.25),    # 3A
+         ("offset_alignment", "isi_q", ["occipital"] * 2, ("0", "1", "2", "3"), "pre", (False, True), "ISI", 5.5),    # S3
+         ("latency_range_waveforms", "held_lat", fc.LOBES, ("early", "late"), "post", (False,) * 6, "Latency", 6.5),    # 2B
+         ("subregion_waveforms", "region", fc.LOBES, None, "post", (False,) * 6, "Subjects", 6.5)]                     # S2
 YLAB = "High-gamma power\n(Cohen's d units)"
+
+
+def quartiles(v: np.ndarray) -> dict:
+    quartile = pd.qcut(v, 4, labels=False, duplicates="drop")   # NaN events stay out
+    return {str(k): quartile == k for k in range(4)}
 
 
 def halves(v: np.ndarray) -> dict:
@@ -46,7 +56,7 @@ def halves(v: np.ndarray) -> dict:
 def collect(save_root: str) -> tuple[pd.DataFrame, dict, np.ndarray]:
     """One row per electrode x split x condition: average curve, mean power, mean ISI; the electrode's mean latency.
     Also the ISI before every event and each session's median ISI (3E)."""
-    lobe_of, rows, isis, medians = fc.load_burke_maps(), [], [], []
+    lobe_of, rows, isis, medians, rng = fc.load_burke_maps(), [], [], [], np.random.default_rng(0)
     alpha_dir = power_dir(save_root, "word_on", "alpha")
     for f in tqdm(fc.session_files(power_dir(save_root, "word_on", "high_gamma"), "_power.pkl", None), desc="sessions"):
         p = fc.load_pickle(str(f)); events = session_events(p)
@@ -60,23 +70,30 @@ def collect(save_root: str) -> tuple[pd.DataFrame, dict, np.ndarray]:
         power = np.where(usable, power_response(p), np.nan)
         isi = np.where(in_task, np.asarray(p["blank_ms_hi"], float), np.nan)
         isis.append(isi[np.isfinite(isi)]); medians.append(np.nanmedian(isi))
+        wide = np.mean(isi[np.isfinite(isi)] > ISI_DESIGN_MS) > WIDE_SHARE
         lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
         resp = responsive(p) & (lobe != None)  # noqa: E711
         latency = np.full(usable.shape, np.nan)
         for c in np.flatnonzero(resp):
             latency[usable[:, c], c] = xcorr_latency(x[usable[:, c], c], t)[0]
-        occ = np.flatnonzero(resp & (lobe == "occipital"))
+        half = np.zeros(len(resp), int)
+        for lb in sorted(set(lobe[resp])):   # sorted: set order changes between runs (string hashing)
+            half[rng.permutation(np.flatnonzero(resp & (lobe == lb)))[1::2]] = 1
+        occ = resp & (lobe == "occipital") & (half == 0)
         masks = {"isi": {"long": isi > np.nanmedian(isi), "short": isi < np.nanmedian(isi)}}
         if np.isfinite(isi).sum() >= 40:
-            quartile = pd.qcut(isi, 4, labels=False, duplicates="drop")
-            masks["isi_q"] = {str(k): quartile == k for k in range(4)}
-        if len(occ):
+            masks["isi_q"] = quartiles(isi)
+        if occ.any():
             masks["occ_lat"] = halves(np.nanmean(latency[:, occ], 1))
         for c in np.flatnonzero(resp):
             region = str(p["reg_full"][c]); region = region[2:] if region[:2] in ("L ", "R ") else region
-            el_masks = dict(masks, region={region: in_task}) if lobe[c] == "occipital" else masks
+            el_masks = {k: v for k, v in masks.items() if not (k == "occ_lat" and occ[c])}   # occ_lat: not its own sorters
+            held = resp & (lobe == lobe[c]) & (half != half[c])
+            if held.any():
+                el_masks["held_lat"] = halves(np.nanmean(latency[:, held], 1))
+            el_masks["region"] = {region: in_task}
             for split, cond_masks in el_masks.items():
-                if split in ("isi_q", "region") and lobe[c] != "occipital":
+                if split == "isi_q" and lobe[c] != "occipital":
                     continue
                 for cond, mask in cond_masks.items():
                     if (mask & usable[:, c]).sum() < 5:
@@ -85,8 +102,9 @@ def collect(save_root: str) -> tuple[pd.DataFrame, dict, np.ndarray]:
                     curve = {"pre": np.nanmean(x_pre[mask, c], 0), "post": post}
                     curve = {"both": np.r_[curve["pre"], post], **curve}[SPLITS[split][0]]
                     rows.append({"sub": str(p["sid"][0]), "el": f"{p['sid'][0]}|{p['labels'][c]}", "lobe": lobe[c],
-                                 "split": split, "cond": cond, "isi": np.nanmean(isi[mask]), "curve": curve,
-                                 "power": np.nanmean(power[mask, c]), "el_lat": np.nanmean(latency[:, c])})
+                                 "split": split, "cond": cond, "isi": np.nanmean(isi[mask]), "wide": wide, "curve": curve,
+                                 "power": np.nanmean(power[mask, c]), "el_lat": np.nanmean(latency[:, c]),
+                                 "cond_lat": np.nanmean(latency[mask, c])})
     t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
     return pd.DataFrame(rows), {"pre": t_pre, "post": t, "both": np.r_[t_pre, t]}, (np.concatenate(isis), np.array(medians))
 
@@ -114,25 +132,27 @@ def main() -> None:
     else:
         d, times, (isi, medians) = collect(save_root)
         pd.to_pickle((d, times, (isi, medians)), join(tab_dir, "curves.pkl"))
-    unit = np.where(d["split"] == "region", "occipital", d["lobe"])
-    subj_curves = d.assign(unit=unit).groupby(["split", "unit", "cond", "sub"]).agg(
-        curve=("curve", lambda c: np.stack(c.to_list()).mean(0)), isi=("isi", "mean"))
+    subj_curves = d.groupby(["split", "lobe", "cond", "sub"]).agg(
+        curve=("curve", lambda c: np.stack(c.to_list()).mean(0)), isi=("isi", "mean"), cond_lat=("cond_lat", "mean"))
 
-    for name, split, lobes, conds, period, shift, title in WAVES:
-        grid = len(lobes) > 1
-        fig, axes = plt.subplots(2 if grid else 1, 3 if grid else 1, figsize=(11, 5.6) if grid else (5.5, 3.8),
+    for name, split, lobes, conds, period, shifts, title, print_width in WAVES:
+        grid = len(lobes) > 2
+        fig, axes = plt.subplots(2 if grid else 1, 3 if grid else len(lobes), figsize=(11, 4.6) if grid else (5.5 * len(lobes), 3.8),
                                  sharey=True, layout="constrained", squeeze=False)
         fs = 15 if grid else 12
-        for ax, lb in zip(axes.ravel(), lobes):
+        for ax, lb, shift in zip(axes.ravel(), lobes, shifts):
             lobe_curves = subj_curves.loc[(split, lb)]
-            shown = conds or list(lobe_curves.index.get_level_values("cond").value_counts().index[:3])
-            colors = (plt.cm.viridis(np.linspace(0.1, 0.85, 4)) if split == "isi_q" else plt.cm.Dark2(range(4))
+            n_subjects = lobe_curves.index.to_frame(index=False).groupby("cond")["sub"].nunique().sort_values(ascending=False)
+            shown = conds or list(n_subjects[n_subjects >= fc.MIN_SUBJECTS_ROI].index)
+            colors = (plt.cm.viridis(np.linspace(0.1, 0.85, 4)) if split == "isi_q" else plt.cm.Dark2(range(8))
                     if split == "region" else ("C3", "C0") if split == "isi" else ("C2", "C1"))
             for k, color in zip(shown, colors):
                 curves, mean_isi = np.stack(lobe_curves.loc[k, "curve"].to_list()), lobe_curves.loc[k, "isi"].mean()
                 mu, se = curves.mean(0), curves.std(0, ddof=1) / np.sqrt(len(curves))
                 x = times[period] + (mean_isi if shift else 0)
-                ax.plot(x, mu, color=color, lw=1.6, label=f"{mean_isi:.0f} ms" if split == "isi_q" else f"{k} (n={len(curves)})")
+                ax.plot(x, mu, color=color, lw=1.6, label=f"{mean_isi:.0f} ms" if split == "isi_q" else
+                        f"{k} ({lobe_curves.loc[k, 'cond_lat'].mean():.0f} ms)" if split == "held_lat" else
+                        f"{k.removesuffix(' gyrus').removesuffix(' cortex').removesuffix(' lobule')} ({len(curves)})")
                 ax.fill_between(x, mu - se, mu + se, color=color, alpha=0.2, lw=0)
             ax.axhline(0, color="0.5", lw=0.6)
             if period != "pre":
@@ -142,57 +162,68 @@ def main() -> None:
             if period != "pre":
                 ax.set_xlim(-700 if period == "both" else 0, 1000)
             nsub = lobe_curves.index.get_level_values("sub").nunique()
-            ax.set_title(f"{lb.capitalize()} ({nsub} subjects)" if split == "isi_q" else
-                         "Occipital subregions" if split == "region" else lb.capitalize(),
-                         color=fc.LOBE_COLORS[lb], fontsize=fs + 2)
+            if split != "isi_q":   # S3: one region, titled once below
+                ax.set_title(f"{lb.capitalize()} ({nsub} subjects)" if split == "held_lat" else lb.capitalize(),
+                             color=fc.LOBE_COLORS[lb], fontsize=fs + 2)
+            ax.set_xlabel(("Time since the previous word's offset (ms)" if shift else "Time to the next word's onset (ms)"
+                           if period == "pre" else "Time from word onset (ms)") if ax in axes[-1] else "", fontsize=fs)
             ax.tick_params(labelsize=fs - 2); ax.spines[["top", "right"]].set_visible(False)
-        xlabel = ("Time since the previous word's offset (ms)" if shift else "Time to the next word's onset (ms)"
-                  if period == "pre" else "Time from word onset (ms)")
-        for ax in axes[-1]:
-            ax.set_xlabel(xlabel, fontsize=fs)
+            if split in ("held_lat", "region"):   # conditions (mean latency, subregions) differ per region
+                legend_fs = 7 * fig.get_figwidth() / print_width   # final printed size, so the legend is placed at it
+                ax.legend(frameon=False, fontsize=legend_fs, title=title if split == "held_lat" else None,
+                          title_fontsize=legend_fs, loc="upper right", borderaxespad=0.2)
         for ax in axes[:, 0]:
             ax.set_ylabel(YLAB, fontsize=fs)
-        axes[0, 0].legend(frameon=False, fontsize=fs - 3, title=title, title_fontsize=fs - 3,
-                          loc="upper right" if split == "isi_q" else "best")
+        if split == "region":   # headroom above the curves for the subregion legends (shared y)
+            axes[0, 0].set_ylim(top=3.0)
+        if split == "isi_q":
+            fig.suptitle(f"Occipital ({nsub} subjects)", color=fc.LOBE_COLORS["occipital"], fontsize=fs + 2)
+        if split not in ("held_lat", "region"):
+            axes[0, -1].legend(frameon=False, fontsize=fs - 3, title=title, title_fontsize=fs - 3,
+                               loc="upper right" if split == "isi_q" else "best")
+        fc.legible(fig, print_width)
         fig.savefig(join(out, f"{name}.png"), dpi=200); plt.close(fig)
-
-    # 2B (candidate): each lobe's average curve, scaled to its peak
-    fig, ax = plt.subplots(figsize=(4.6, 3.4), layout="constrained")
-    for lobe in fc.LOBES:
-        mean_curve = np.stack(subj_curves.loc[("occ_lat", lobe)].groupby("sub")["curve"].agg(lambda c: np.stack(c.to_list()).mean(0)).to_list())
-        mu = mean_curve.mean(0); peak = mu.max()
-        se = mean_curve.std(0, ddof=1) / np.sqrt(len(mean_curve))
-        ax.plot(times["post"], mu / peak, color=fc.LOBE_COLORS[lobe], lw=1.6, label=f"{lobe.capitalize()} (n={len(mean_curve)})")
-        ax.fill_between(times["post"], (mu - se) / peak, (mu + se) / peak, color=fc.LOBE_COLORS[lobe], alpha=0.15, lw=0)
-    ax.axhline(0, color="0.5", lw=0.6); ax.axvline(0, color="0.5", lw=0.8, ls="--"); ax.set_xlim(0, 1000)
-    ax.set_xlabel("Time from word onset (ms)"); ax.set_ylabel("High-gamma power\n(fraction of the region's peak)")
-    ax.spines[["top", "right"]].set_visible(False); ax.legend(frameon=False, fontsize=7)
-    fig.savefig(join(out, "region_waveforms.png"), dpi=200); plt.close(fig)
 
     # 2C: lag of each lobe's late vs early average curve (late - early occipital events) against the lobe's mean latency
     shift_stats = fc.roi_stats(contrast(d, "occ_lat", "late", "early", "lat", times["post"]), "lat")
     shift_stats.to_csv(join(tab_dir, "propagation_shift_stats.csv"), index=False)
+    held_stats = fc.roi_stats(contrast(d, "held_lat", "late", "early", "lat", times["post"]), "lat")   # 2B: within a region
+    held_stats.to_csv(join(tab_dir, "held_out_lag_stats.csv"), index=False)
+    print("held-out lag"); print(held_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
     lag = shift_stats.assign(lobe=shift_stats["roi"].str[2:]).set_index("lobe")
     latency = (d[d["split"] == "occ_lat"].groupby(["sub", "lobe", "el"])["el_lat"].first().groupby(["sub", "lobe"]).mean()
                .groupby("lobe").agg(["mean", "sem"]))   # electrodes' mean cross-correlation latency over events
     print(latency.round(1).to_string())
-    fig, ax = plt.subplots(figsize=(4.2, 3.4), layout="constrained")
-    for lobe in fc.LOBES:
+    fig, ax = plt.subplots(figsize=(5.6, 3.4), layout="constrained")
+    occ_color = fc.LOBE_COLORS["occipital"]   # the split's own region (the benchmark): lines + SEM bands
+    ax.axhline(lag.loc["occipital", "mean"], color=occ_color, lw=1.2, label="Occipital")
+    ax.axhspan(*(lag.loc["occipital", "mean"] + np.array([-1, 1]) * lag.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
+    ax.axvline(latency.loc["occipital", "mean"], color=occ_color, lw=1.2)
+    ax.axvspan(*(latency.loc["occipital", "mean"] + np.array([-1, 1]) * latency.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
+    for lobe in [lb for lb in fc.LOBES if lb != "occipital"]:
         ax.errorbar(latency.loc[lobe, "mean"], lag.loc[lobe, "mean"], xerr=latency.loc[lobe, "sem"], yerr=lag.loc[lobe, "sem"],
                     fmt="o", ms=6, color=fc.LOBE_COLORS[lobe], label=f"{lobe.capitalize()} {fc.stars(float(lag.loc[lobe, 'q'])) or ('n.s.' if np.isfinite(lag.loc[lobe, 'q']) else '')}")
     ax.axhline(0, color="0.5", lw=0.6); ax.spines[["top", "right"]].set_visible(False)
     ax.set_xlabel("Region's mean latency (ms)"); ax.set_ylabel("Lag of late behind early events (ms)")
-    ax.legend(frameon=False, fontsize=7)
+    ax.legend(frameon=False, fontsize=7, loc="center left", bbox_to_anchor=(1, 0.5))
+    fc.legible(fig, 6.5 * 0.55)   # printed width in the proposal (in), as every proposal figure
     fig.savefig(join(out, "propagation_shift.png"), dpi=200); plt.close(fig)
     # 3C: long - short ISI, power and latency, per electrode
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.4), layout="constrained")
-    for ax, measure, label, ylabel in ((axes[0], "power", "Power", "High-gamma power (Cohen's d units),\nlong − short ISI"),
-                                       (axes[1], "lat", "Latency", "Latency, long − short ISI (ms)")):
+    for ax, measure, label, ylabel in ((axes[0], "power", "Power", "Long − short ISI\n(Cohen's d units)"),
+                                       (axes[1], "lat", "Latency", "Long − short ISI (ms)")):
         isi_stats = fc.roi_stats(contrast(d, "isi", "long", "short", measure, times["post"]), measure)
         isi_stats.to_csv(join(tab_dir, f"isi_{measure}_stats.csv"), index=False)
         fc.roi_dot_panel(ax, {label: isi_stats}, ylabel); ax.get_legend().remove()
         print(isi_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
+    fc.legible(fig, 6.5 * 0.48)
     fig.savefig(join(out, "isi_power_latency.png"), dpi=200); plt.close(fig)
+    for design, wide in (("standard", False), ("wide", True)):   # ISI check: is either design driving 3C?
+        for measure in ("power", "lat"):
+            design_stats = fc.roi_stats(contrast(d[d["wide"] == wide], "isi", "long", "short", measure, times["post"]), measure)
+            design_stats.to_csv(join(tab_dir, f"isi_{measure}_{design}_stats.csv"), index=False)
+            print(design, measure); print(design_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
+        print(d[(d["wide"] == wide) & (d["split"] == "isi")].groupby("cond")["isi"].mean().round(0).to_string())
     print(shift_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
     print(d[d["split"] == "occ_lat"].groupby(["split", "cond"])["isi"].mean().round(0).to_string())
 
@@ -217,6 +248,7 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(3.4, 3.4), layout="constrained")
     fc.roi_dot_panel(ax, {"Event": power_lat_stats}, "r (high-gamma power vs latency)")
     ax.set_ylim(-0.3, 0.3); ax.legend(frameon=False, fontsize=7, loc="upper center", ncol=2)
+    fc.legible(fig, 6.5 * 0.45 * 0.75)
     fig.savefig(join(out, "power_latency.png"), dpi=200); plt.close(fig)
 
 

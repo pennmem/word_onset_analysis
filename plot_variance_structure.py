@@ -17,7 +17,7 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      electrode-session, electrodes split into random halves, event means per half; reliability = r between halves,
      cross r = mean r of one measure in a half with the other in the other half, corrected r = mean cross r /
      sqrt(mean reliabilities); alpha vs high-gamma power, high-gamma power vs latency.
-  3. Carry-over: per electrode-session, serial-position means out, r between each event's response and the one
+  3. Carry-over (responsive electrodes): per electrode-session, serial-position means out, r between each event's response and the one
      1 / 2 events back in the same list; r with the previous event after long - short ISIs (session median).
      Sessions -> electrode -> subject x lobe; t vs 0, BH-FDR over lobes (fc.roi_stats).
   4. --single (proposal Fig. 1C): the section 1 model within single subjects (mixed_models.R single), occipital,
@@ -27,7 +27,13 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      event and during the ISI before it (in the power units above) and latency (ms, responsive electrodes); per
      electrode-session, measure ~ recalled (standard) and ~ recalled + predicted recall (adjusted; mixed_models.R
      recall: his behavioural model). Coefficients averaged per subject and region; t vs 0 across subjects, BH-FDR
-     over regions. Sections 1-3 skipped.
+     over regions. Also basic word features (English sessions; word_norms): the same measures for words above minus
+     below the session's median length, SUBTLEX-US frequency, the same averaging and test.
+     Sections 1-3 skipped.
+  6. --recall (proposal Fig. 4; responsive electrodes): recall predicted per region (mixed_models.R predict; logistic, DeHaan's 10 task
+     terms) from the event's high-gamma power, its latency, the ISI length before it and the previous event's power,
+     then the same plus word length and frequency (English sessions); every predictor z-scored within session and
+     region (log-odds per SD). ISI power is left out: it carries the previous event's offset response.
 -> figures/variance_structure/*.png (tables and model fits: results/variance_structure/)
 
     python plot_variance_structure.py [--from-csv] [--refit] [--cores C] [--max-electrodes M]
@@ -49,6 +55,7 @@ from statsmodels.stats.multitest import multipletests
 from tqdm.auto import tqdm
 
 import fc_comparison_functions as fc
+import project_paths
 from compute import _blank_before, power_dir
 from plot_latency import half_max, response, responsive
 
@@ -154,13 +161,40 @@ def task_columns(w: pd.DataFrame, blank: np.ndarray) -> pd.DataFrame:
                          "blank_z": (blank_filled - blank_filled.mean()) / (blank_filled.std() or 1)})
 
 
-SME_MEASURES = {"event_power": "Event power (Cohen's d units)", "isi_power": "ISI power (Cohen's d units)", "latency": "Latency (ms)"}
+SME_MEASURES = {"event_power": "Event high-gamma power\n(Cohen's d units)", "isi_power": "ISI high-gamma power\n(Cohen's d units)",
+                "latency": "Latency (ms)"}
+# Fig. 4 contrasts: two kinds of words, x tick label; recalled = adjusted SME, word features = session median split
+# (frequency as rare - frequent)
+CONTRASTS = {"recalled": "Recalled −\nnot recalled", "length": "Long −\nshort", "frequency": "Rare −\nfrequent"}
+ENGLISH_SHARE = 0.9   # sessions with >= 90% of words in SUBTLEX-US (the rest use the Spanish word pool)
+
+
+def word_norms(items: pd.Series) -> pd.DataFrame:
+    """Per word: letters and SUBTLEX-US log10 frequency (paths.word_norms); a plural falls back to its singular
+    (catFR pools)."""
+    norms_dir = project_paths.get("word_norms")
+    subtlex = pd.read_csv(norms_dir / "subtlex" / "x" / "SUBTLEXus74286wordstextversion.txt", sep="\t")
+    tables = {"frequency": dict(zip(subtlex["Word"].astype(str).str.lower(), subtlex["Lg10WF"]))}
+
+    def lookup(word: str, table: dict) -> float:
+        for form in (word, word[:-3] + "y" if word.endswith("ies") else "", word[:-2] if word.endswith("es") else "",
+                     word[:-1] if word.endswith("s") else ""):
+            if form in table:
+                return table[form]
+        return np.nan
+    words = pd.Series(items.unique()); lower = words.str.lower()
+    return pd.DataFrame({"length": words.str.len().to_numpy(float),
+                         **{k: lower.map(lambda w, t=t: lookup(w, t)).to_numpy(float) for k, t in tables.items()}},
+                        index=words)
 
 
 def recall_sme_figure(tdir: str, out_dir: str) -> None:
     """5. Per electrode-session OLS of each measure on recalled (standard SME) and on recalled + predicted recall
-    (adjusted SME); per subject and region mean over electrode-sessions; t vs 0, BH-FDR over regions."""
+    (adjusted SME). Word features (English sessions): mean of each measure for words above minus below the session's
+    median length (long - short) / frequency (rare - frequent). Per subject and region mean over electrode-sessions; t vs 0, BH-FDR
+    over regions."""
     words = pd.read_csv(join(tdir, "behaviour.csv")).merge(pd.read_csv(join(tdir, "recall_phat.csv")), on=["session", "event"])
+    words = words.join(word_norms(words["item"]), on="item")
     words_by_session = {sess: w.set_index("event") for sess, w in words.groupby("session")}
     rows = []
     for path in tqdm(sorted(glob.glob(join(tdir, "sme", "*.npz"))), desc="SME"):
@@ -169,29 +203,103 @@ def recall_sme_figure(tdir: str, out_dir: str) -> None:
             continue
         session_words = words_by_session[str(arrays["session"])].reindex(arrays["event"])
         recalled, predicted = session_words["recalled"].to_numpy(), session_words["phat"].to_numpy()
+        english = session_words["frequency"].notna().mean() >= ENGLISH_SHARE
+        features = {k: session_words[k].to_numpy(float) for k in ("length", "frequency")} if english else {}
         for measure in SME_MEASURES:
             for c, lobe in enumerate(arrays["lobe"]):
+                if not np.isfinite(arrays["latency"][:, c]).any():   # responsive electrodes (those given a latency)
+                    continue
                 values = arrays[measure][:, c]; finite = np.isfinite(values) & np.isfinite(recalled)
                 if finite.sum() < 20 or recalled[finite].std() == 0:
                     continue
                 ones = np.ones(finite.sum())
-                standard = np.linalg.lstsq(np.c_[ones, recalled[finite]], values[finite], rcond=None)[0][1]
-                adjusted = np.linalg.lstsq(np.c_[ones, recalled[finite], predicted[finite]], values[finite], rcond=None)[0][1]
-                rows.append({"sub": str(arrays["subject"]), "roi": f"B-{lobe}", "measure": measure,
-                             "standard": standard, "adjusted": adjusted})
-    per_subject = pd.DataFrame(rows).groupby(["sub", "roi", "measure"], as_index=False)[["standard", "adjusted"]].mean()
-    stats = pd.concat([fc.roi_stats(per_subject[per_subject["measure"] == m], sme).assign(measure=m, sme=sme)
-                       for sme in ("standard", "adjusted") for m in SME_MEASURES], ignore_index=True)
+                row = {"sub": str(arrays["subject"]), "roi": f"B-{lobe}", "measure": measure,
+                       "standard": np.linalg.lstsq(np.c_[ones, recalled[finite]], values[finite], rcond=None)[0][1],
+                       "recalled": np.linalg.lstsq(np.c_[ones, recalled[finite], predicted[finite]], values[finite], rcond=None)[0][1]}
+                for k, f in features.items():
+                    high, low = finite & (f > np.nanmedian(f)), finite & (f < np.nanmedian(f))
+                    diff = values[high].mean() - values[low].mean()
+                    row[k] = (-diff if k == "frequency" else diff) if min(high.sum(), low.sum()) >= 10 else np.nan
+                rows.append(row)
+    per_subject = pd.DataFrame(rows).groupby(["sub", "roi", "measure"], as_index=False)[["standard", *CONTRASTS]].mean()
+    stats = pd.concat([fc.roi_stats(per_subject[per_subject["measure"] == m].dropna(subset=[k]), k).assign(measure=m, contrast=k)
+                       for k in ("standard", *CONTRASTS) for m in SME_MEASURES], ignore_index=True)
     per_subject.to_csv(join(tdir, "sme_subjects.csv"), index=False); stats.to_csv(join(tdir, "sme_stats.csv"), index=False)
-    print(stats[["sme", "measure", "roi", "n_subjects", "mean", "sem", "q"]].round(4).to_string(index=False))
-    # mean +/- SEM dots as 3C: power (event, ISI) | latency
-    adjusted = {m: stats[(stats["sme"] == "adjusted") & (stats["measure"] == m)] for m in SME_MEASURES}
-    fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.4), layout="constrained")
-    fc.roi_dot_panel(axes[0], {"Event": adjusted["event_power"], "ISI": adjusted["isi_power"]},
-                     "High-gamma power (Cohen's d units),\nrecalled − not recalled")
-    fc.roi_dot_panel(axes[1], {"Latency": adjusted["latency"]}, "Latency, recalled − not recalled (ms)")
-    axes[1].get_legend().remove()
+    print(stats[["contrast", "measure", "roi", "n_subjects", "mean", "sem", "q"]].round(4).to_string(index=False))
+    # one panel per measure, the contrasts as x categories; mean +/- SEM dots as 3B
+    fig, axes = plt.subplots(1, len(SME_MEASURES), figsize=(13, 3.6), layout="constrained")
+    for ax, (m, label) in zip(axes, SME_MEASURES.items()):
+        fc.roi_dot_panel(ax, {tick: stats[(stats["contrast"] == k) & (stats["measure"] == m)] for k, tick in CONTRASTS.items()},
+                         label)
+        if ax is not axes[0]:
+            ax.get_legend().remove()
     fig.savefig(join(out_dir, "recall_sme.png"), dpi=200); plt.close(fig)
+
+
+# Fig. 4 recall model: predictor -> x tick label; the brain model, then the same + the word's own features
+PREDICTORS = {"event_power": "Event\npower", "latency": "Latency", "isi_length": "ISI\nlength",
+              "prev_power": "Previous\nevent", "word_length": "Word\nlength", "word_frequency": "Word\nfrequency"}
+RECALL_MODELS = {"brain": list(PREDICTORS)[:4], "word": list(PREDICTORS)}
+
+
+def recall_model_table(tdir: str) -> None:
+    """6. Per word event x region: high-gamma power during the event and its latency averaged over the region's
+    responsive electrodes (those given a latency), the previous event's power (same list), ISI length, and word length
+    and frequency (English sessions); each z-scored within session and region -> recall_model.csv (mixed_models.R
+    predict)."""
+    words = pd.read_csv(join(tdir, "behaviour.csv"))
+    words = words.join(word_norms(words["item"]), on="item").rename(columns={"length": "word_length", "frequency": "word_frequency",
+                                                                          "blank_z": "isi_length"})
+    words_by_session = {sess: w.set_index("event") for sess, w in words.groupby("session")}
+    rows = []
+    for path in tqdm(sorted(glob.glob(join(tdir, "sme", "*.npz"))), desc="recall model"):
+        arrays = np.load(path); sess = str(arrays["session"])
+        if sess not in words_by_session:
+            continue
+        session_words = words_by_session[sess].reindex(arrays["event"]).reset_index()
+        if session_words["word_frequency"].notna().mean() < ENGLISH_SHARE:
+            session_words[["word_length", "word_frequency"]] = np.nan
+        for lobe in np.unique(arrays["lobe"]):
+            in_lobe = (arrays["lobe"] == lobe) & np.isfinite(arrays["latency"]).any(0)   # responsive electrodes
+            if not in_lobe.any():
+                continue
+            with np.errstate(all="ignore"):
+                region = session_words.assign(lobe=lobe, event_power=np.nanmean(arrays["event_power"][:, in_lobe], 1),
+                                              latency=np.nanmean(arrays["latency"][:, in_lobe], 1))
+            previous = region.set_index(["list", "sp"])["event_power"]
+            region["prev_power"] = previous.reindex(pd.MultiIndex.from_arrays([region["list"], region["sp"] - 1])).to_numpy()
+            rows.append(region)
+    table = pd.concat(rows, ignore_index=True).dropna(subset=["recalled", *RECALL_MODELS["brain"]])
+    for c in PREDICTORS:
+        table[c] = table.groupby(["session", "lobe"])[c].transform(lambda v: (v - v.mean()) / v.std())
+    table.to_csv(join(tdir, "recall_model.csv"), index=False)
+    print(table.groupby("lobe").agg(rows=("recalled", "size"), subjects=("subject", "nunique")).to_string())
+
+
+def recall_model_figure(tdir: str, out_dir: str) -> None:
+    """6. Fig. 4: (A, word_contrasts.png) the word's effect on the response (long - short, rare - frequent; from
+    recall_sme_figure), (B, recall_model.png) log-odds of recall per SD of each predictor in the full model, per region (estimate +/- SE); Wald z, BH-FDR
+    over regions."""
+    fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
+    fixed["p"] = 2 * tdist.sf(np.abs(fixed["est"] / fixed["se"]), np.inf)
+    fixed["q"] = fixed.groupby(["model", "term"])["p"].transform(lambda p: multipletests(p, method="fdr_bh")[1])
+    fixed = fixed.assign(roi="B-" + fixed["lobe"], mean=fixed["est"], sem=fixed["se"])
+    fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
+    print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
+    contrasts = pd.read_csv(join(tdir, "sme_stats.csv"))
+    fig, axes = plt.subplots(1, 2, figsize=(6.5, 2.8), layout="constrained")   # 4A: the word's effect on the response
+    for ax, m in zip(axes, ("event_power", "latency")):
+        fc.roi_dot_panel(ax, {CONTRASTS[k]: contrasts[(contrasts["contrast"] == k) & (contrasts["measure"] == m)]
+                              for k in ("length", "frequency")}, SME_MEASURES[m])
+        ax.get_legend().remove()
+    fc.legible(fig, 6.5)   # printed width in the proposal (in)
+    fig.savefig(join(out_dir, "word_contrasts.png"), dpi=200); plt.close(fig)
+    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")   # 4B: the recall model
+    fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "word") & (fixed["term"] == k)]
+                          for k in RECALL_MODELS["word"]}, "Log-odds of recall per SD")
+    ax.legend(frameon=False, ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
+    fc.legible(fig, 6.5)
+    fig.savefig(join(out_dir, "recall_model.png"), dpi=200); plt.close(fig)
 
 
 def single_subject_figure(tdir: str, out_dir: str) -> None:
@@ -202,19 +310,19 @@ def single_subject_figure(tdir: str, out_dir: str) -> None:
     example = (info["nel"] * info["nses"]).idxmax()
     group = pd.read_csv(join(os.path.dirname(fc.table_path(join(os.path.dirname(out_dir), "variance_structure", "x"))), "components.csv"))
     group = group[group["lobe"] == "occipital"].assign(share=lambda d: d["var"] / d.groupby("band")["var"].transform("sum"))
-    rows = {"Group model\n(Fig. 1B)": lambda band: group[group["band"] == band].set_index("term")["share"],
+    rows = {"Group model": lambda band: group[group["band"] == band].set_index("term")["share"],
             f"Single subjects\n(mean of {single['subject'].nunique()})":
                 lambda band: single[single["band"] == band].pivot_table(index="subject", columns="term", values="share").fillna(0).mean(),
-            f"Example subject\n({info.loc[example, 'nel']} electrodes,\n{info.loc[example, 'nses']} sessions)":
+            f"Example subject\n({info.loc[example, 'nel']} el., {info.loc[example, 'nses']} sessions)":
                 lambda band: single[(single["band"] == band) & (single["subject"] == example)].set_index("term")["share"]}
-    fig, axes = plt.subplots(1, 2, figsize=(13, 3.2), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(13, 4.2), sharey=True)
     for ax, band in zip(axes, ("alpha", "high_gamma")):
         for y, shares_of in enumerate(rows.values()):
             shares, left = shares_of(band), 0.0
             for group_name, (terms, col) in GROUPS.items():
                 width = float(shares.reindex(terms).fillna(0).sum())
                 ax.barh(y, width, left=left, color=col, height=0.75, edgecolor="w", lw=1.5, label=group_name if y == 0 else None)
-                if width >= 0.06:
+                if width >= 0.1:   # the label fits the segment at the printed size
                     ax.text(left + width / 2, y, f"{width:.0%}", ha="center", va="center", fontsize=11,
                             color="k" if col in ("#f2c12e", "#d9d9d9") else "w")
                 left += width
@@ -224,6 +332,7 @@ def single_subject_figure(tdir: str, out_dir: str) -> None:
     axes[0].invert_yaxis()
     handles, labels = axes[0].get_legend_handles_labels()
     fig.legend(handles, labels, frameon=False, fontsize=10, ncol=5, loc="upper center", bbox_to_anchor=(0.5, 1.12))
+    fc.legible(fig, 6.5 * 0.8)   # printed width in the proposal (in)
     fig.tight_layout(rect=(0, 0, 1, 0.9)); fig.savefig(join(out_dir, "single_subject_shares.png"), dpi=200, bbox_inches="tight")
     print("[single] example subject", example, info.loc[example].to_dict())
 
@@ -341,7 +450,7 @@ def main() -> None:
                         power_dev = power_dev - pd.Series(power_dev).groupby(grouping).transform("mean").to_numpy()
                     both = np.isfinite(lat_dev) & np.isfinite(power_dev)
                     corrs["r_power_lat"] = np.corrcoef(power_dev[both], lat_dev[both])[0, 1] if both.sum() >= 20 else np.nan
-                electrode_rows.append({**corrs, "subject": sub, "electrode": el, "session": sess, "lobe": lobe[c],
+                electrode_rows.append({**corrs, "subject": sub, "electrode": el, "session": sess, "lobe": lobe[c], "responsive": bool(is_resp[c]),
                                        "d_alpha": alpha_resp[ev_mask, c].mean(), "d_hg": hg_resp[ev_mask, c].mean(), "n": ev_mask.sum(),
                                        "pa_sum": alpha_diff[ev_mask, c].sum(), "pa_sq": (alpha_diff[ev_mask, c] ** 2).sum(),
                                        "pg_sum": hg_diff[ev_mask, c].sum(), "pg_sq": (hg_diff[ev_mask, c] ** 2).sum()})
@@ -360,15 +469,18 @@ def main() -> None:
             trials.to_csv(join(tdir, "trials.csv"), index=False)
             del trials
             pd.DataFrame(electrode_rows).to_csv(join(tdir, "electrode_sessions.csv"), index=False)
+    if args.recall and (args.refit or not os.path.exists(join(tdir, "recall_model.csv"))):
+        recall_model_table(tdir)
     for mode, out in ((("single", "components_single.csv"),) if args.single else
-                      (("recall", "recall_phat.csv"),) if args.recall else
+                      (("recall", "recall_phat.csv"), ("predict", "recall_model_fixed.csv")) if args.recall else
                       (("variance", "components.csv"),)):
         if args.refit or not os.path.exists(join(tdir, out)):
             subprocess.run(["Rscript", "mixed_models.R", mode, tdir, str(args.cores)], check=True)
     if args.single:
         return single_subject_figure(tdir, args.out_dir)
     if args.recall:
-        return recall_sme_figure(tdir, args.out_dir)
+        recall_sme_figure(tdir, args.out_dir)
+        return recall_model_figure(tdir, args.out_dir)
     el_sess = pd.read_csv(join(tdir, "electrode_sessions.csv"))
     comps = pd.read_csv(join(tdir, "components.csv"))
     comps["share"] = comps["var"] / comps.groupby(["lobe", "band"])["var"].transform("sum")
@@ -385,7 +497,7 @@ def main() -> None:
                 width = shares.reindex(columns=terms, fill_value=0).sum(1).to_numpy()
                 ax.barh(range(len(shares)), width, left=left, color=col, height=0.75, edgecolor="w", lw=1.5, label=group)
                 for y, (seg_left, seg_width) in enumerate(zip(left, width)):
-                    if seg_width >= 0.06:
+                    if seg_width >= 0.1:   # the label fits the segment at the printed size
                         ax.text(seg_left + seg_width / 2, y, f"{seg_width:.0%}", ha="center", va="center", fontsize=11,
                                 color="k" if col in ("#f2c12e", "#d9d9d9") else "w")
                 left += width
@@ -399,7 +511,7 @@ def main() -> None:
         axes[0].invert_yaxis()   # shared y: once for all panels
         handles, labels = axes[0].get_legend_handles_labels()
         fig.legend(handles, labels, frameon=False, fontsize=12, ncol=3 if len(bands) > 1 else 2, loc="upper center", bbox_to_anchor=(0.5, 1.08))
-        fig.text(0.995, 0.02, "n = subjects / electrodes", ha="right", fontsize=9, color="0.35")
+        fc.legible(fig, 6.5 * (0.8 if len(bands) > 1 else 0.5))   # printed width in the proposal (in)
         fig.tight_layout(rect=(0, 0, 1, 0.84)); fig.savefig(join(args.out_dir, f"{name}.png"), dpi=200, bbox_inches="tight"); plt.close(fig)
 
     # 2. alpha vs high gamma
@@ -413,20 +525,13 @@ def main() -> None:
                           for k, r_table in measures.items()], ignore_index=True)
     coupling["lobe"] = coupling["roi"].str[2:]; coupling["r"] = np.tanh(coupling["mean"])
     coupling.to_csv(join(tdir, "alpha_hg_coupling_stats.csv"), index=False)
-    x0 = np.arange(len(fc.LOBES))
-    fig, ax = plt.subplots(figsize=(8, 3.8))
-    panels = (("across electrodes", "Signed Cohen's d", "C1"), ("across electrodes, magnitude", "|Cohen's d|", "C4"))
-    for dx, (measure, lab, col) in zip((-0.2, 0.2), panels):
-        r_table = measures[measure]
-        fc.box_dots(ax, [r_table.loc[r_table["lobe"] == l, "r"].dropna() for l in fc.LOBES], x0 + dx, [col] * len(fc.LOBES), width=0.34)
-        ax.plot([], [], "s", color=col, alpha=0.5, ms=9, label=lab)
-        for row in coupling[coupling["measure"] == measure].itertuples():
-            ax.text(fc.LOBES.index(row.lobe) + dx, 1.02, fc.stars(row.q) or ("n.s." if np.isfinite(row.q) else ""), ha="center", va="bottom", fontsize=8)
-    ax.axhline(0, color="0.5", lw=0.8); ax.set_xticks(x0, [l.capitalize() for l in fc.LOBES], rotation=30)
-    ax.set_ylabel("r (alpha vs high-gamma response)"); ax.set_ylim(-1, 1.12)
-    ax.legend(frameon=False, fontsize=8, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.tight_layout(); fig.savefig(join(args.out_dir, "alpha_hg_across_electrodes.png"), dpi=200); plt.close(fig)
+    fig, ax = plt.subplots(figsize=(6, 3.6), layout="constrained")   # mean +/- SEM of r across subjects (as Fig. 4)
+    r_stats = {lab: fc.roi_stats(measures[measure].assign(sub=measures[measure]["subject"], roi="B-" + measures[measure]["lobe"]), "r")
+               for measure, lab in (("across electrodes", "Signed Cohen's d"), ("across electrodes, magnitude", "|Cohen's d|"))}
+    pd.concat([t.assign(measure=lab) for lab, t in r_stats.items()]).to_csv(join(tdir, "alpha_hg_coupling_r_stats.csv"), index=False)
+    fc.roi_dot_panel(ax, r_stats, "r (alpha vs high-gamma response)")
+    fc.legible(fig, 6.5 * 0.75)
+    fig.savefig(join(args.out_dir, "alpha_hg_across_electrodes.png"), dpi=200); plt.close(fig)
     paired_t = el_sess.groupby(["lobe", "electrode"], as_index=False)[["n", "pa_sum", "pa_sq", "pg_sum", "pg_sq"]].sum()
     for k, sm, sq in (("alpha", "pa_sum", "pa_sq"), ("high_gamma", "pg_sum", "pg_sq")):
         tval = (paired_t[sm] / paired_t["n"]) / np.sqrt((paired_t[sq] - paired_t[sm] ** 2 / paired_t["n"]) / (paired_t["n"] - 1) / paired_t["n"])
@@ -442,7 +547,7 @@ def main() -> None:
     ceilings.to_csv(join(tdir, "noise_ceilings.csv"))
 
     # 3. carry-over: sessions -> electrode -> subject x lobe
-    by_lobe = el_sess.groupby(["subject", "lobe", "electrode"]).mean(numeric_only=True).groupby(["subject", "lobe"]).mean().reset_index()
+    by_lobe = el_sess[el_sess["responsive"]].groupby(["subject", "lobe", "electrode"]).mean(numeric_only=True).groupby(["subject", "lobe"]).mean().reset_index()
     by_lobe = by_lobe.rename(columns={"subject": "sub"}).assign(roi=lambda d: "B-" + d["lobe"])
     rows = []
     for b in ("alpha", "high_gamma"):
@@ -455,6 +560,7 @@ def main() -> None:
                     "dlong_high_gamma": "Previous event,\nlong − short ISI"}
     fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
     fc.roi_dot_panel(ax, {label: carry_stats[carry_stats["measure"] == m] for m, label in panel_labels.items()}, "r with the current event's\nhigh-gamma response")
+    fc.legible(fig, 6.5 * 0.75)
     fig.savefig(join(args.out_dir, "carryover.png"), dpi=200); plt.close(fig)
 
     pd.set_option("display.width", 200)

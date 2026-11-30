@@ -46,12 +46,14 @@ snakemake paper / simulations --cores 4   # paper figures (on hold) / validity c
 
 Proposal stages, in order (Snakefile; each figure's rules in plot_variance_structure.py's docstring):
 `plot_boxplots.py --measure power` (1A), `plot_variance_structure.py` (1B, 2A, 3D, S1B, noise ceilings),
-`--single` (1C), `plot_timing.py` (2B-D, 3A-C, 3E, S2, S3), `--recall` (4), `plot_variability.py` (S1A),
+`--single` (1C), `plot_timing.py` (2B-D, 3A-C, S2-S3), `--recall` (4), `plot_variability.py` (S1A),
 then the figures are copied to `proposal/img/` and `proposal.tex` is recompiled.
 
 `prepare_sessions.py` writes the session list and per-session artifacts under
 `config.yaml paths.scratch_dir` (default `~/scratch/word_onset_analysis/scratch`,
 outside the repo; longetal runs use `scratch.longetal`).
+Fig. 4's word features read a public norm table from `paths.word_norms` (outside the repo):
+SUBTLEX-US (`subtlex/x/SUBTLEXus74286wordstextversion.txt`, from the subtlexus2.zip download).
 `--subjects` / `--n-subjects` restrict it. Sessions whose 100/120/150 Hz mains
 harmonics exceed 5x their neighbours are excluded (`max_line_harmonic_ratio`).
 
@@ -101,7 +103,7 @@ plot_latency.py             high-gamma half-max latency / order of activation
 plot_anticipation.py        high-gamma response after short vs long waits (paper)
 plot_variance_structure.py  proposal: variance components, alpha vs high gamma, carry-over, single subjects, SME;
                             every figure's event rules and power units
-plot_timing.py              proposal: waveforms, latency lags, ISI effects, ISI histogram
+plot_timing.py              proposal: waveforms, latency lags, ISI effects
 plot_variability.py         proposal: electrode test-retest
 mixed_models.R              lme4 fits for the variance, single-subject and recall models
 plot_recovery.py            simulation recovery curves

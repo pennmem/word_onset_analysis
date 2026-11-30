@@ -65,19 +65,15 @@ def main() -> None:
                     reliability.append({"band": band, "sub": sub, "lobe": lb,
                                         "r": np.corrcoef(lobe_d[0], lobe_d[1])[0, 1], "n": len(lobe_d)})
     reliability = pd.DataFrame(reliability); reliability.to_csv(table("electrode_reliability_per_subject.csv"), index=False)
-    fig, ax = plt.subplots(figsize=(7, 3.8))
-    x = np.arange(len(fc.LOBES))
-    for k, (band, color) in enumerate(zip(BANDS, ("C0", "C3"))):
-        band_rel = reliability[reliability["band"] == band]
-        fc.box_dots(ax, [band_rel.loc[band_rel["lobe"] == lb, "r"].dropna() for lb in fc.LOBES], x + (k - 0.5) * 0.38,
-                    [color] * len(fc.LOBES), width=0.32)
-        ax.plot([], [], "s", color=color, alpha=0.5, ms=9, label=BANDS[band])
-    ax.set_ylabel("Electrode test-retest r")
-    ax.axhline(0, color="0.5", lw=0.8); ax.set_xticks(x, [lb.capitalize() for lb in fc.LOBES], rotation=30)
-    ax.spines[["top", "right"]].set_visible(False); ax.legend(frameon=False, fontsize=8)
-    fig.tight_layout(); fig.savefig(join(args.out_dir, "electrode_reliability.png"), dpi=200); plt.close(fig)
-    rel_stats = reliability.groupby(["band", "lobe"])["r"].agg(["median", "size"]).reset_index()
+    # mean +/- SEM across subjects, one x category per band (as Fig. 4)
+    rel_stats = pd.concat([fc.roi_stats(reliability[reliability["band"] == band].assign(roi="B-" + reliability["lobe"]), "r")
+                           .assign(band=band) for band in BANDS], ignore_index=True)
     rel_stats.to_csv(table("electrode_reliability_stats.csv"), index=False)
+    fig, ax = plt.subplots(figsize=(6, 3.6), layout="constrained")
+    fc.roi_dot_panel(ax, {BANDS[band]: rel_stats[rel_stats["band"] == band] for band in BANDS}, "Electrode test-retest r")
+    fc.legible(fig, 6.5 * 0.6)   # printed width in the proposal (in)
+    fig.savefig(join(args.out_dir, "electrode_reliability.png"), dpi=200); plt.close(fig)
+    print(rel_stats[["band", "roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string(index=False))
 
     pd.set_option("display.width", 200)
     print(f"\n[electrode reliability]\n{rel_stats.round(3).to_string(index=False)}")

@@ -18,137 +18,140 @@
 \section*{Gap}
 Studies of free recall describe the average response to a presented word: high gamma rises first in visual and later in
 prefrontal regions \citep[word onset vs.\ baseline;][]{Burke_2014a,Kucewicz_2019}, and alpha/beta and gamma power
-change at largely separate sites \citep{Marks_2021}. Responses to single events (one presentation of a word) vary widely around this average, and what sets
-a given response has not been measured. Each candidate has its own literature: visual responses shrink after short
-intervals and recover with longer ones \citep[images after a blank, ECoG;][]{Groen_2022}, activity before a stimulus
-shapes the evoked response \citep[fMRI;][]{He_2013}, activity drifts with a list's temporal context \citep[recall vs.\
-study patterns;][]{Manning_2011}, and a brain-wide encoding state predicts recall \citep[recalled vs.\ not recalled
-words;][]{Ezzyat_2017}. Measuring all of them on the same single responses (361 subjects, 1007 sessions,
-${\sim}$200 events per session; task structure modelled as in \citealp{DeHaan_2026}), we propose that the response to an
-event is set by the moment it occurs rather than by the word shown: which word it is and where it falls in the task
-barely matter, while a state shared by a region's electrodes, shaped by the inter-stimulus interval (ISI) before the
-event and by the previous event, does.
+change at largely separate sites \citep{Marks_2021}. Responses to single events (one presentation of a word) vary
+widely around this average, and what sets a given response has not been measured. Each candidate has its own
+literature: visual responses shrink after short intervals and recover with longer ones \citep[images after a blank,
+ECoG;][]{Groen_2022}, activity before a stimulus shapes the evoked response \citep[fMRI;][]{He_2013}, activity drifts
+with a list's temporal context \citep[recall vs.\ study patterns;][]{Manning_2011}, and a brain-wide encoding state
+predicts recall \citep[recalled vs.\ not recalled words;][]{Ezzyat_2017}. Measuring all of them on the same single
+responses, we propose that the response to an event is set by the moment it occurs rather than by the word shown, and
+that this moment, not the word, predicts whether the word is remembered.
+
+\section*{Approach}
+\textbf{Data.} 361 subjects, 1007 sessions of free recall (FR1, catFR1, pyFR; ${\sim}$200 events per session),
+electrodes pooled into six regions; events are words at serial positions 2--12 of scored lists.
+\textbf{Measures.} Power is the event's power minus the session's mean ISI power, over the pooled SD (Cohen's $d$
+units), which puts electrodes, sessions and bands on one scale. An event's latency is the electrode's half-max latency
+plus the event's shift against the electrode's average curve, found by cross-correlation \citep{Woody_1967}, which
+needs no clear single-event peak. \textbf{Electrodes.} Where and how much sites respond (Fig.~\ref{fig:power},
+\ref{fig:stable}) uses all electrodes; what changes the response (Figs.~\ref{fig:timing}--\ref{fig:memory}) uses
+responsive electrodes (event $>$ ISI power, FDR within session): a factor can only change a response where there is
+one, and the selection, made over all events, is blind to every contrast. \textbf{Pooling.} Every baseline, split and
+z-score is within session, so sessions with different ISIs, word pools and experiments are each compared on their own
+terms (Table~\ref{tab:splits}). \textbf{Models.} Variance is split by one random-intercept model per region with
+\citet{DeHaan_2026}'s task terms, so that every source competes for the same events. Events are sorted by one half of
+a region's electrodes and measured at the other, so that the sort does not select the noise it is measured on
+\citep{Kriegeskorte_2009}. Recall is predicted by a logistic mixed model in log-odds per SD, which reads each
+predictor with the others held fixed and on one scale \citep{Gelman_2008,Ezzyat_2017}. Subjects are the unit of
+inference; FDR across regions.
 
 \section*{Aims}
-\textbf{Aim 1. What sets the size and timing of the response to an event?} On average, occipital high gamma rises at
-word onset ($d$ = 0.32) and alpha falls ($-0.12$), with smaller changes elsewhere (Fig.~\ref{fig:power}A). Split the
-response to each event (word on vs.\ word off, Cohen's $d$ effect size) into subject, subregion, electrode,
-session, task, item (which word) and event components per region, with a random-intercept model. \emph{Preliminary
-(Fig.~\ref{fig:power}B):} most variance is unique to an electrode during an event
-(alpha 71--86\%, high gamma 55--89\%). Which word it is explains almost none ($\le$1\%), and task structure little
-($\le$3\%). The largest structured part is an event's deviation shared by all of a region's electrodes (alpha
-11--25\%, high gamma 6--15\%). Fitted within single subjects (Fig.~\ref{fig:power}C), the split looks like the group's: the residual is 77\%
-in alpha and 64\% in high gamma, and what the group model assigns to subjects goes to electrodes and subregions.
-Stable differences between sites are large only in occipital high gamma (subject 8\%, electrode 21\%, subregion
-3\%), and there they replicate between session halves (median $r$ = 0.92; occipital alpha 0.80, 0.28--0.58 elsewhere;
-Fig.~\ref{fig:stable}A).
+\textbf{Aim 1. What sets the size and timing of the response to an event?} If the response were a property of the site
+or the word, its variation across events would be noise; if it is a moment shared across a region, it is a signal.
+\emph{Preliminary:} on average occipital high gamma rises at word onset and alpha falls (Fig.~\ref{fig:power}A). Across
+events, most variance is unique to an electrode at that moment; which word is shown explains almost none ($\le$1\%), task
+structure little ($\le$3\%), and the largest structured part is the event's deviation shared by a region's electrodes
+(6--25\%; Fig.~\ref{fig:power}B), in single subjects as in the group (Fig.~\ref{fig:power}C). Stable differences between
+sites are large only in occipital high gamma, and there they replicate across sessions (Fig.~\ref{fig:stable}). Timing,
+unlike size, is partly a property of the site (26--43\% to subject, subregion and electrode; Fig.~\ref{fig:timing}A,
+Fig.~\ref{fig:subregion}), yet an event's delay is shared: events late at one half of a region's electrodes are late at
+the other (by 27--91 ms; Fig.~\ref{fig:timing}B), and a 29 ms occipital delay reappears, nearly in full, in every other
+region (21--40 ms; Fig.~\ref{fig:timing}C). Larger responses come slightly earlier (Fig.~\ref{fig:timing}D).
+\emph{Planned:} the same split for power during the ISI.
 
-Timing, unlike size, is partly a property of the site: 26--43\% of the variance of latency is stable to the subject,
-subregion and electrode and 4--25\% to an electrode within a session, while 38--53\% is unique to an electrode during
-an event and 2--9\% is shared by a region (Fig.~\ref{fig:timing}A). Event by event, timing flows on from visual
-cortex: events whose occipital response is 112 ms later have a temporal response 37 ms later, hippocampal 31,
-limbic 26, parietal 22 and frontal 20 ms later (Fig.~\ref{fig:timing}B, C). Temporal regions inherit the most of an
-event's delay in visual cortex (33\%), frontal regions the least (18\%). Size and timing are nearly separate: events
-with more high-gamma power respond slightly earlier at the same electrode ($r$ = $-0.06$ to $-0.17$), and between
-independent halves of a region's electrodes the link is at most $-0.14$ after correcting for noise
-(Fig.~\ref{fig:timing}D).
-
-Planned: the same split for power during the ISI alone.
-
-\textbf{Aim 2. Is the shared momentary component a state that persists, and is it one state?} During the
-ISI (750--1200 ms; Fig.~\ref{fig:wait}E), occipital high-gamma power is higher when the ISI is short (Fig.~\ref{fig:wait}A, B). Aligned to the
-previous word's offset rather than the next word's onset, the curves of all ISI lengths fall on one
-decay that ends about 300 ms after the offset (Fig.~\ref{fig:offset}): the higher level is the tail of the response
-to the previous event disappearing, over well before the next word appears. After a long ISI the
-occipital response is larger (+0.027 $d$ units, $q$ = .005; parietal +0.030) but not earlier ($-3 \pm 3$ ms, n.s.;
-Fig.~\ref{fig:wait}C), as recovery from adaptation would make it \citep{Groen_2022}. At the same electrode, with serial-position means removed, the previous event's response correlates
-with the current one in every region (Fig.~\ref{fig:wait}D; high gamma $r$ = 0.06--0.12, alpha 0.03--0.05), more than
-the response two events back does (by 0.014--0.024 and 0.007--0.020): a slow drift plus a carry-over from the
-previous event, which does not change with the length of the ISI (long $-$ short $|\Delta r| \le
-0.008$, n.s.). The two bands' shared event components are each reliable (split-half $r$ 0.17--0.39) yet barely
-related ($-0.13$ to 0.19 after correcting for noise): two momentary states, not one.
-
-Planned: whether power during the ISI before each event predicts its response; whether the shared event
+\textbf{Aim 2. Is the shared moment a state that persists?} A state should depend on what came before it.
+\emph{Preliminary:} after a short ISI, occipital high gamma is still raised before the next word (Fig.~\ref{fig:wait}A),
+but aligned to the previous word's offset, all ISIs fall on one decay that ends about 300 ms after it
+(Fig.~\ref{fig:offset}): the tail of the previous response, not anticipation of the next. After a long ISI the response
+is larger but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. Each
+event's high-gamma response carries over to the next beyond a slow drift (more than to the event two back), whatever
+the ISI (Fig.~\ref{fig:wait}C). The two bands' shared components are each reliable yet barely related: two states, not
+one. \emph{Planned:} whether ISI power, once the offset tail is removed, predicts the next response; whether the shared
 component is shared across regions.
 
-\textbf{Aim 3. Does the momentary state matter for memory?} Measure the subsequent memory effect as
-\citet{DeHaan_2026} do: per electrode and session, the difference between later recalled and not recalled words in
-an event's high-gamma power, its latency and high-gamma power during the ISI before it, alone and with the recall
-predicted from task structure and word identity (his behavioural model) held fixed, averaged over a region's
-electrodes. \emph{Preliminary (Fig.~\ref{fig:memory}):} with task and word held fixed, recalled words have more
-occipital high-gamma power during the event (+0.027 $d$ units) and less ISI power in temporal regions and the
-hippocampus ($-0.011$ and $-0.023$), and their temporal, occipital and limbic responses come 5--7 ms later. Half
-of the occipital event-power effect (+0.054 alone) is task structure and word identity.
+\textbf{Aim 3. Does the moment matter for memory?} If the moment sets the response, it may also set what is remembered,
+beyond the word itself. \emph{Preliminary:} the word shapes the response: rare words evoke more high-gamma power and a
+later response in most regions, long words more occipital and parietal power (Fig.~\ref{fig:memory}A;
+Table~\ref{tab:splits}). Yet recall follows the response, not the word: with every factor fitted at once, a larger and a
+later response predict recall in every region (power +0.07 to +0.16 log-odds per SD, raising recall from 26\% to up to
+29\%), the previous event's response adds a little, and the ISI's length and the word's length and frequency add nothing
+(Fig.~\ref{fig:memory}B). Power during the ISI is left out, as it is the previous event's tail (Fig.~\ref{fig:offset}).
 
-\textbf{Summary.} The response to an event depends little on which word is shown or where it falls in the task, and
-differences between sites are large only in occipital high gamma. The largest structured part is a momentary state
-shared across a region's electrodes, shaped by the ISI before the event and by the previous event, and it
-predicts, weakly, whether the word is recalled beyond what the task and the word predict. Event by event, a
-delay in visual cortex flows on to temporal regions and less to later ones.
-
-\section*{Other results}
-Outside the occipital region 68--76\% of electrodes show neither an alpha nor a high-gamma response, against 35\% in
-the occipital region; across electrodes the bands share the size of the response more than its direction
-(Fig.~\ref{fig:stable}B; $r$ of $|d|$ 0.46 in the occipital region and 0.45 in the hippocampus, 0.16--0.30 elsewhere). Within the occipital region, the fusiform gyrus responds later and
-less strongly than lateral occipital cortex and lingual gyrus (Fig.~\ref{fig:subregion}).
+\textbf{Summary.} The response to a word depends little on which word it is or where it falls in the task. Its largest
+structured part is a moment shared across a region's electrodes, whose delay spreads to every region, which is left over
+from the previous event, and which, unlike the word, predicts whether the word is remembered.
 
 \section*{Figures}
 
 \begin{figure}[!h]\centering
-\panel{A}{}\includegraphics[width=0.6\linewidth]{img/figS1_power_subjects.png}\par\medskip
+\panel{A}{}\includegraphics[width=0.7\linewidth]{img/figS1_power_subjects.png}\par\medskip
 \panel{B}{}\includegraphics[width=0.8\linewidth]{img/variance_components_power.png}\par\medskip
 \panel{C}{}\includegraphics[width=0.8\linewidth]{img/fig1c_single_subject.png}
-\caption{\textbf{Which word is shown and where it falls in the task barely shape the response to it: most of the response is unique to an electrode at that moment, and its largest structured part is a moment shared by a region's electrodes.} (A) Power change at word onset (Cohen's $d$, word on vs.\ off); dots: subjects; stars: FDR across regions. (B) Variance components of the response to each event, one mixed model per region (all subjects, 5 random electrodes per subject and region; subregion as a component where a region has $\ge$2). (C) Occipital shares in the group model (B's occipital row), the mean of single-subject fits (the same model without subject terms; 99 subjects with $\ge$5 electrodes and $\ge$2 sessions, all their electrodes) and the subject with the most electrodes $\times$ sessions. Every figure: events of scored lists at serial positions 2--12, outliers removed per electrode (10 MAD); power in Cohen's $d$ units (the event's power minus the session's mean ISI power, over the pooled SD).}
+\caption{\textbf{Which word is shown and where it falls in the task barely shape the response to it: most of the response is unique to an electrode at that moment, and its largest structured part is a moment shared by a region's electrodes.} (A) Power change at word onset; dots: subjects. (B) Variance components of the response to each event, one mixed model per region (5 random electrodes per subject and region; numbers: subjects/electrodes). (C) Occipital shares in the group model, the mean of single-subject fits (99 subjects with $\ge$5 electrodes and $\ge$2 sessions) and the subject with the most electrodes $\times$ sessions.}
 \label{fig:power}
 \end{figure}
 
 \begin{figure}[!h]\centering
-\panel{A}{}\includegraphics[width=0.55\linewidth]{img/variance_components_latency.png}\par\medskip
-\panel{B}{}\includegraphics[width=0.7\linewidth]{img/fig2b_propagation_waveforms.png}\par\medskip
-\begin{minipage}[b]{0.45\linewidth}\centering\panel{C}{}\includegraphics[width=0.85\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
-\begin{minipage}[b]{0.45\linewidth}\centering\panel{D}{}\includegraphics[width=0.75\linewidth]{img/fig4d_amp_latency.png}\end{minipage}
-\caption{\textbf{Unlike its size, the timing of the response is partly a property of the site, and an event's delay in visual cortex is passed on to temporal regions, less to later ones, largely apart from how large the response is.} Responsive electrodes; latency: when the electrode's average high-gamma curve reaches half its peak, plus the event's shift against that curve (cross-correlation). (A) Variance components of latency, as Fig.~\ref{fig:power}B. (B) High-gamma power per region for events with early vs.\ late occipital latency (session median split). (C) Lag of each region's late-event curve behind its early-event curve vs.\ the region's mean latency. (D) Correlation of an event's high-gamma power with its latency at the same electrode (serial-position and list means removed). B--D: mean $\pm$ SEM across subjects; stars: FDR across regions.}
+\panel{A}{}\includegraphics[width=0.5\linewidth]{img/variance_components_latency.png}\par\medskip
+\panel{B}{}\includegraphics[width=\linewidth]{img/fig2b_latency_range.png}\par\medskip
+\begin{minipage}[b]{0.56\linewidth}\centering\panel{C}{}\includegraphics[width=\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
+\begin{minipage}[b]{0.4\linewidth}\centering\panel{D}{}\includegraphics[width=0.85\linewidth]{img/fig4d_amp_latency.png}\end{minipage}
+\caption{\textbf{Unlike its size, the timing of the response is partly a property of the site, yet an event's delay is shared within and across regions.} (A) Variance components of latency, as Fig.~\ref{fig:power}B. (B) High-gamma power for events with early vs.\ late latency at the other half of the region's electrodes (session median split; legend: the plotted electrodes' mean latency). (C) Lag of each region's late- behind its early-event curve, events split by one half of the occipital electrodes (occipital: the other half, lines). (D) Correlation of an event's power with its latency at the same electrode. Mean $\pm$ SEM across subjects.}
 \label{fig:timing}
 \end{figure}
 
 \begin{figure}[!h]\centering
 \begin{minipage}[b]{0.5\linewidth}\centering\panel{A}{}\includegraphics[width=\linewidth]{img/fig4a_wait_waveforms.png}\end{minipage}\hfill
-\begin{minipage}[b]{0.48\linewidth}\centering\panel{B}{}\includegraphics[width=\linewidth]{img/fig3b_offset_next.png}\end{minipage}\par\medskip
-\begin{minipage}[b]{0.48\linewidth}\centering\panel{C}{}\includegraphics[width=\linewidth]{img/fig3d_peaklat.png}\end{minipage}\hfill
-\begin{minipage}[b]{0.48\linewidth}\centering\panel{D}{}\includegraphics[width=\linewidth]{img/carryover.png}\end{minipage}\par\medskip
-\begin{minipage}[b]{0.4\linewidth}\centering\panel{E}{}\includegraphics[width=\linewidth]{img/fig3e_isi_hist.png}\end{minipage}
-\caption{\textbf{The moment an event meets is left over from the previous event: the previous offset response is still decaying after a short ISI, the response is larger after a long one, and each event's response carries over to the next.} (A) Occipital high-gamma power after long vs.\ short ISIs (session median split), from the end of the ISI ($-700$ to $-100$ ms) through the response. (B) Occipital high-gamma power during the ISI per ISI quartile, aligned to the next word's onset. (C) Long $-$ short high-gamma power and latency (as Fig.~\ref{fig:timing}). (D) Correlation of an event's high-gamma response with the event one and two back in the same list (same electrode, serial-position means removed), and its change after long vs.\ short ISIs (all electrodes). (E) ISI before each event (bins of one 60 Hz screen frame). A--C: responsive electrodes; A--D: mean $\pm$ SEM across subjects; stars: FDR across regions.}
+\begin{minipage}[b]{0.48\linewidth}\centering\panel{B}{}\includegraphics[width=\linewidth]{img/fig3d_peaklat.png}\end{minipage}\par\medskip
+\panel{C}{}\includegraphics[width=0.75\linewidth]{img/carryover.png}
+\caption{\textbf{The moment an event meets is left over from the previous event: the response is larger after a long ISI, and each response carries over to the next.} (A) Occipital high-gamma power after long vs.\ short ISIs (session median split), from the end of the ISI through the response. (B) Long $-$ short ISI, power and latency. (C) Correlation of an event's response with the event one and two back in the same list (serial-position means removed), and its change after long vs.\ short ISIs. Mean $\pm$ SEM across subjects.}
 \label{fig:wait}
 \end{figure}
 
 \begin{figure}[!h]\centering
-\includegraphics[width=\linewidth]{img/fig4_recall_sme.png}
-\caption{\textbf{The moment matters for memory only a little: beyond what the task and the word predict, recalled words differ by a few hundredths of an SD in power and a few ms in latency.} Subsequent memory effect with predicted recall held fixed \citep[as in][]{DeHaan_2026}: per electrode-session, the recalled $-$ not recalled coefficient of each measure, averaged per subject and region; mean $\pm$ SEM across subjects; stars: subjects vs.\ 0, FDR across regions. Latency: responsive electrodes.}
+\panel{A}{}\includegraphics[width=\linewidth]{img/fig4a_word_contrasts.png}\par\medskip
+\panel{B}{}\includegraphics[width=\linewidth]{img/fig4b_recall_model.png}
+\caption{\textbf{The word shapes the response, but recall follows the response, not the word.} (A) Event high-gamma power and latency, long $-$ short and rare $-$ frequent words \citep[session median splits, SUBTLEX-US;][Table~\ref{tab:splits}]{Brysbaert_2009}; mean $\pm$ SEM across subjects. (B) Logistic mixed model of recall per region, all predictors at once (z-scored within session), with task terms and word identity held fixed \citep{DeHaan_2026}; estimate $\pm$ SE, Wald test.}
 \label{fig:memory}
 \end{figure}
 
 \clearpage
 \section*{Supplement}
 \setcounter{figure}{0}\renewcommand{\thefigure}{S\arabic{figure}}
+\setcounter{table}{0}\renewcommand{\thetable}{S\arabic{table}}
+\begin{table}[!h]\centering\small
+\caption{\textbf{Every split is made within session, at the session's median.} Means of each half across sessions; words: median per session. Word splits: English sessions (989; $\ge$90\% of words in SUBTLEX-US), frequency in occurrences per million words (geometric mean). Words at the median length (34\%) are in neither half. Length and frequency overlap only partly (within-session Spearman $r = -0.21$; 59\% of words on the matching side, 50\% by chance).}
+\label{tab:splits}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lllll}
+\hline
+Split & Cut (95\% of sessions) & Lower half & Upper half & Figure \\
+\hline
+ISI & 868--1035 ms & short, 851 ms & long, 994 ms & Fig.~\ref{fig:wait} \\
+ISI quartiles & -- & \multicolumn{2}{l}{817 / 890 / 962 / 1034 ms} & Fig.~\ref{fig:offset} \\
+Word length & 4--6 letters & short, 3.4 letters (53 words) & long, 6.3 (64) & Fig.~\ref{fig:memory}A \\
+Word frequency & 4--27 per million & rare, 3.7 per million (88) & frequent, 39 (88) & Fig.~\ref{fig:memory}A \\
+\hline
+\end{tabular}
+\end{table}
+
 \begin{figure}[!h]\centering
 \panel{A}{}\includegraphics[width=0.6\linewidth]{img/electrode_reliability.png}\par\medskip
 \panel{B}{}\includegraphics[width=0.75\linewidth]{img/alpha_hg_across_electrodes.png}
-\caption{\textbf{Stable differences between sites replicate best in the occipital region, and alpha and high gamma agree on where an electrode responds more than on which way.} (A) Test-retest: $r$ of electrodes' Cohen's $d$ between session halves. (B) Alpha vs.\ high gamma across a region's electrodes: $r$ of Cohen's $d$ and of $|d|$. Dots: subjects; stars: subjects' mean $r$ vs.\ 0, FDR across regions.}
+\caption{\textbf{Stable differences between sites replicate best in the occipital region, and alpha and high gamma agree on where an electrode responds more than on which way.} (A) Test-retest: $r$ of electrodes' Cohen's $d$ between session halves. (B) Alpha vs.\ high gamma across a region's electrodes: $r$ of Cohen's $d$ and of $|d|$. Mean $\pm$ SEM across subjects.}
 \label{fig:stable}
 \end{figure}
 
 \begin{figure}[!h]\centering
-\includegraphics[width=0.5\linewidth]{img/figS2_offset_prev.png}
-\caption{\textbf{Aligned to the previous word's offset, the ISI curves fall on one decay: the higher power after a short ISI is the previous event's tail, not anticipation of the next.} Fig.~\ref{fig:wait}B's curves, each shifted by its quartile's mean ISI: time since the previous word's offset.}
-\label{fig:offset}
-\end{figure}
-
-\begin{figure}[!h]\centering
-\includegraphics[width=0.45\linewidth]{img/fig2c_subregion_waveforms.png}
-\caption{\textbf{Within the occipital region, the fusiform gyrus responds later and less strongly than lateral occipital cortex and the lingual gyrus.} Occipital high-gamma power per subregion (the three with the most subjects, responsive electrodes; legend: subjects); mean $\pm$ SEM across subjects.}
+\includegraphics[width=\linewidth]{img/figS2_subregion_waveforms.png}
+\caption{\textbf{Subregions of a region differ in when and how strongly they respond.} High-gamma power per subregion with $\geq$ 30 subjects (legend: number of subjects); mean $\pm$ SEM across subjects.}
 \label{fig:subregion}
 \end{figure}
 
+\begin{figure}[!h]\centering
+\includegraphics[width=0.85\linewidth]{img/figS3_offset_alignment.png}
+\caption{\textbf{Aligned to the previous word's offset, the ISI curves fall on one decay: the raised power after a short ISI is the previous event's tail, not anticipation of the next.} Occipital high-gamma power during the ISI per ISI quartile (legend: mean ISI), aligned to the next word's onset (left) and to the previous word's offset (right). Mean $\pm$ SEM across subjects.}
+\label{fig:offset}
+\end{figure}
 
 \clearpage
 \bibliographystyle{apalike}

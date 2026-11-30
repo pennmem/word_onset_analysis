@@ -300,10 +300,10 @@ LaTeX Font Info:    External font `cmex10' loaded for size
 LaTeX Font Info:    External font `cmex10' loaded for size
 (Font)              <6> on input line 17.
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <10.95> on input line 27.
+(Font)              <10.95> on input line 31.
  [1
 
-] [2]
+]
 File: img/figS1_power_subjects.png Graphic file (type bmp)
 <img/figS1_power_subjects.png>
 File: img/variance_components_power.png Graphic file (type bmp)
@@ -311,67 +311,68 @@ File: img/variance_components_power.png Graphic file (type bmp)
 File: img/fig1c_single_subject.png Graphic file (type bmp)
 <img/fig1c_single_subject.png>
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <7> on input line 101.
+(Font)              <7> on input line 90.
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <5> on input line 101.
+(Font)              <5> on input line 90.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
 File: img/variance_components_latency.png Graphic file (type bmp)
 <img/variance_components_latency.png>
-File: img/fig2b_propagation_waveforms.png Graphic file (type bmp)
-<img/fig2b_propagation_waveforms.png>
+File: img/fig2b_latency_range.png Graphic file (type bmp)
+<img/fig2b_latency_range.png>
 File: img/fig2c_propagation_shift.png Graphic file (type bmp)
 <img/fig2c_propagation_shift.png>
 File: img/fig4d_amp_latency.png Graphic file (type bmp)
 <img/fig4d_amp_latency.png>
 
-LaTeX Warning: Float too large for page by 46.5644pt on input line 112.
+LaTeX Warning: Float too large for page by 23.38837pt on input line 101.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
 File: img/fig4a_wait_waveforms.png Graphic file (type bmp)
 <img/fig4a_wait_waveforms.png>
-File: img/fig3b_offset_next.png Graphic file (type bmp)
-<img/fig3b_offset_next.png>
 File: img/fig3d_peaklat.png Graphic file (type bmp)
 <img/fig3d_peaklat.png>
 File: img/carryover.png Graphic file (type bmp)
 <img/carryover.png>
-File: img/fig3e_isi_hist.png Graphic file (type bmp)
-<img/fig3e_isi_hist.png>
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-File: img/fig4_recall_sme.png Graphic file (type bmp)
-<img/fig4_recall_sme.png>
+File: img/fig4a_word_contrasts.png Graphic file (type bmp)
+<img/fig4a_word_contrasts.png>
+File: img/fig4b_recall_model.png Graphic file (type bmp)
+<img/fig4b_recall_model.png>
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[3] [4] [5] [6] [7]
+[2] [3] [4] [5] [6]
 File: img/electrode_reliability.png Graphic file (type bmp)
 <img/electrode_reliability.png>
 File: img/alpha_hg_across_electrodes.png Graphic file (type bmp)
 <img/alpha_hg_across_electrodes.png>
-File: img/figS2_offset_prev.png Graphic file (type bmp)
-<img/figS2_offset_prev.png>
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-File: img/fig2c_subregion_waveforms.png Graphic file (type bmp)
-<img/fig2c_subregion_waveforms.png>
+File: img/figS2_subregion_waveforms.png Graphic file (type bmp)
+<img/figS2_subregion_waveforms.png>
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[8
+File: img/figS3_offset_alignment.png Graphic file (type bmp)
+<img/figS3_offset_alignment.png>
 
-] [9] (proposal.bbl) [10
+LaTeX Warning: `!h' float specifier changed to `!ht'.
+
+[7
+
+] [8] [9] (proposal.bbl) [10
 
 ] (proposal.aux)
 Package rerunfilecheck Info: File `proposal.out' has not changed.
 (rerunfilecheck)             Checksum: D41D8CD98F00B204E9800998ECF8427E;0.
  )
-Output written on proposal.xdv (10 pages, 143492 bytes).
+Output written on proposal.xdv (10 pages, 144224 bytes).

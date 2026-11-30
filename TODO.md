@@ -76,7 +76,7 @@ in the proposal text. Every model or analysis choice and its run cost goes to th
   (FR1 / catFR1 / pyFR) as a term (list length and timing differ -> could pose as subject differences).
 - The session share includes the sampling noise of each session's average; split-half reliability separates it.
   Over time and frequency the split needs per-event time-frequency power (not cached -> recompute).
-- Word properties (frequency, concreteness) for the item term.
+- Word properties (length, frequency) for the item term.
 
 - Region within lobe (pilot 2026-11-10, occipital, 52 subjects; proposal Fig. 1B occipital row): full run adds
   `(1 | region)` to all variance fits, only regions with >= MIN_SUBJECTS_ROI (30) subjects, as Fig. 3A (latency:
@@ -213,6 +213,22 @@ in the proposal text. Every model or analysis choice and its run cost goes to th
   peak). Part may be built in: the power window ends at 600 ms, so a later response loses power to the window, and
   one noisy curve sets both measures. Between electrode halves (noise ceiling) the link is -0.14 to 0.00. Check with
   a 0-1000 ms window before the paper.
+  2026-11-25: the flip is the peak -> window-power swap (peak vs cross-correlation latency 0.01-0.05 on the same
+  events); user keeps window power (a flat response has no clear peak). Electrode halves share a truly late
+  event's power loss, so the ceiling check does not remove the window effect.
+- Fig. 4 word features (2026-11-25): length and frequency are correlated (long words are rarer), so the occipital
+  length and frequency effects partly overlap (within-session Spearman r = -0.21; median splits agree for 59% of
+  words, 50% by chance); a joint model (both at once) would separate them.
+  2026-11-27: the recall model fits both at once (neither predicts recall). Caveats not in the proposal text:
+  word features compete with the item random intercept (their SE is ~2x the brain terms'); the latency coefficient
+  is positive (later -> recalled) and may reflect a broader / sustained response rather than a delay; S4 shows
+  frontal ISI power higher before recalled words (+0.041, q = .001; ISI power is the offset tail, left out of the model).
+  Recalled - not recalled contrast (DeHaan's adjusted SME; `recall_sme.png`, not in the proposal since 2026-11-30, the
+  model carries it): event power +0.05 to +0.13 every region (q < .01; 60-80% of the unadjusted effect), latency
+  +4.6 to +6.6 ms temporal, occipital, limbic (q < .03). Brain-only model (no word features) agrees to <= 0.004.
+- Fig. 2B/2C held-out splits (2026-11-25): one random half per region (seed 0); a second seed or swapping the halves
+  would show how stable the numbers are. 2B: the curve lag (frontal 95 ms) is larger than the difference of the plotted
+  electrodes' mean per-event latency (220 vs 265 ms) because the late curve is also broader.
 - Our settings vs DeHaan 2026 ch. 3 (user 2026-11-24: keep ours, from the FC comparison project; give the reasons in
   the methods): 6 lobes (PI) vs 11 gyral regions; high gamma only (8 x 10 Hz Hilbert sub-bands, 70-150 Hz) vs 8
   Morlet 3-180 Hz; event 0-600 vs 0-1366 ms; ISI -700..-100 vs -700..-50 ms with a 400 ms mirror buffer; no serial

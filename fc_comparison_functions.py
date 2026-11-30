@@ -735,6 +735,20 @@ def roi_bar_panel(
     return pos
 
 
+def legible(fig: Any, print_width_in: float, pt: float = 7, title_pt: float = 8) -> None:
+    """One text size across the proposal: every text (labels, ticks, legends, stars) prints at pt points and titles at
+    title_pt once the figure is printed print_width_in inches wide."""
+    scale = fig.get_figwidth() / print_width_in
+    for text in fig.findobj(plt.Text):
+        text.set_fontsize(pt * scale)
+    for ax in fig.axes:   # tick labels drawn later are made from tick_params, not from the existing ones
+        ax.tick_params(labelsize=pt * scale)
+        for title in (ax.title, ax._left_title, ax._right_title):
+            title.set_fontsize(title_pt * scale)
+    if fig._suptitle is not None:
+        fig._suptitle.set_fontsize(title_pt * scale)
+
+
 def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str, lobes: Sequence[str] = tuple(LOBES)) -> None:
     """Several measures on one axis: one x category per measure ({label: roi_stats table}), in each a
     cluster of lobe dots, across-subject mean +/- SEM, FDR stars above."""
@@ -777,7 +791,7 @@ def _annotate_counts_and_stars(
 
 def roi_figure(
     panels: Sequence[tuple[str, Callable[[Any], Any]]],
-    out_dir: str, stem: str, height: float = 3.6, width: float = 11,
+    out_dir: str, stem: str, height: float = 3.6, width: float = 11, print_width: float | None = None,
 ) -> None:
     """Stack one panel per measure, label each y axis, save .png + .pdf.
 
@@ -788,6 +802,8 @@ def roi_figure(
         draw(ax)
         ax.set_ylabel(ylabel, fontsize=13)
         ax.tick_params(axis="y", labelsize=11)
+    if print_width:
+        legible(fig, print_width)
     fig.tight_layout(rect=(0, 0.02, 1, 0.97))
 
     os.makedirs(out_dir, exist_ok=True)
@@ -832,7 +848,8 @@ def band_stems(out_dir: str, stem: str, suffix: str) -> list[tuple[str, str, str
     return out
 
 
-def band_contrast_figure(out_dir: str, stem: str, col: str, ylabel: str, bars: bool = False) -> None:
+def band_contrast_figure(out_dir: str, stem: str, col: str, ylabel: str, bars: bool = False,
+                         print_width: float | None = None) -> None:
     """hi - lo contrast, one row per band whose `<stem>_per_subject.csv` exists
     (band_stems); `{metric}` in ylabel becomes that band's metric label. Saved as
     stem without its `_{band}` / `_{metric}` fields; `bars`: bars of the mean +/- SEM
@@ -847,7 +864,7 @@ def band_contrast_figure(out_dir: str, stem: str, col: str, ylabel: str, bars: b
                                                                            stats=roi_table, ylim=(None, 1.0)))))
     if panels:   # none when no band's run metric has been plotted yet
         roi_figure(panels, out_dir, stem.replace("_{band}", "").replace("_{metric}", "") + ("_sem" if bars else ""),
-                   **(dict(width=6.5, height=2.8) if bars else {}))   # bars: compact, for half-width paper panels
+                   print_width=print_width, **(dict(width=6.5, height=2.8) if bars else {}))   # bars: compact, for half-width paper panels
 
 
 def epoch_network_figure(out_dir: str, stem: str, ylabel: str, top_n: int = 5,

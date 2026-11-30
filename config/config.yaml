@@ -17,6 +17,9 @@ paths:
   bids_cache: /Users/${USER}/scratch/word_onset_analysis/bids_data
   # Event/session exclusion-count logs (per-session logs aggregate here).
   exclusion_counts: results/exclusion_counts
+  # Word norms for Fig. 4 (outside the repo; public downloads): subtlex/x/SUBTLEXus74286wordstextversion.txt
+  # (SUBTLEX-US, Brysbaert & New 2009).
+  word_norms: /Users/${USER}/scratch/word_onset_analysis/norms
   # Tracked tabular data files shipped with the repo (curated denylists, etc.)
   unrecoverable_sessions_csv: data/unrecoverable_sessions.csv
 

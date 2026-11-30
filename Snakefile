@@ -35,19 +35,18 @@ PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",    
             "variance_components_power": "variance_structure/variance_components_power.png",  # 1B
             "fig1c_single_subject": "single_subject/single_subject_shares.png",              # 1C
             "variance_components_latency": "variance_structure/variance_components_latency.png",  # 2A
-            "fig2b_propagation_waveforms": "timing/propagation_waveforms.png",               # 2B
+            "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # 2B
             "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 2C
             "fig4d_amp_latency": "timing/power_latency.png",                                 # 2D
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 3A
-            "fig3b_offset_next": "timing/offset_next.png",                                   # 3B
-            "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 3C
-            "carryover": "variance_structure/carryover.png",                                 # 3D
-            "fig3e_isi_hist": "timing/isi_hist.png",                                         # 3E
-            "fig4_recall_sme": "recall/recall_sme.png",                                      # 4
+            "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 3B
+            "carryover": "variance_structure/carryover.png",                                 # 3C
+            "fig4a_word_contrasts": "recall/word_contrasts.png",                             # 4A
+            "fig4b_recall_model": "recall/recall_model.png",                                 # 4B
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
             "alpha_hg_across_electrodes": "variance_structure/alpha_hg_across_electrodes.png",  # S1B
-            "figS2_offset_prev": "timing/offset_prev.png",                                   # S2
-            "fig2c_subregion_waveforms": "timing/subregion_waveforms.png"}                   # S3
+            "figS2_subregion_waveforms": "timing/subregion_waveforms.png",                   # S2
+            "figS3_offset_alignment": "timing/offset_alignment.png"}                         # S3
 
 
 def sim(w): return "" if w.sim == "real" else f"--simulation-tag {w.sim}"   # sims -> <scratch>/sim/<tag>
@@ -90,7 +89,7 @@ rule power:          # 1A
     output: touch(f"{DONE}/real/power")
     shell: f"{PY} plot_boxplots.py --measure power --out-dir {FIG}"
 
-rule variance:       # 1B, 2A, 3D, S1B; noise ceilings (R variance fits run once, --refit to redo)
+rule variance:       # 1B, 2A, 3C, S1B; noise ceilings (R variance fits run once, --refit to redo)
     input: COMPUTED
     output: touch(f"{DONE}/real/variance")
     threads: workflow.cores
@@ -102,7 +101,7 @@ rule single_subject: # 1C (needs the group fit)
     threads: workflow.cores
     shell: f"{PY} plot_variance_structure.py --single --max-electrodes 100000 --cores {{threads}} --out-dir {FIG}/single_subject"
 
-rule timing:         # 2B-D, 3A-C, 3E, S2, S3 (2D reads the variance tables)
+rule timing:         # 2B-D, 3A-B, S2-S3 (2D reads the variance tables)
     input: rules.variance.output
     output: touch(f"{DONE}/real/timing")
     shell: f"{PY} plot_timing.py --out-dir {FIG}/timing"

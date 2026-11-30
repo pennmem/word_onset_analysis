@@ -6,6 +6,7 @@
 #   Rscript mixed_models.R variance results/variance_structure [cores]   (plot_variance_structure.py)
 #   Rscript mixed_models.R single   results/single_subject [cores]       (plot_variance_structure.py --single)
 #   Rscript mixed_models.R recall   results/recall [cores]               (plot_variance_structure.py --recall)
+#   Rscript mixed_models.R predict  results/recall [cores]               (plot_variance_structure.py --recall)
 #
 # latency, bands: one row per electrode (sessions averaged); lobe = ROI without hemisphere, region = anatomical
 # label without hemisphere; electrodes without a label are dropped.
@@ -121,4 +122,25 @@ if (mode == "latency") {
     rows[, .(session, event = event_index, phat = plogis(logit))]
   }, mc.cores = cores)
   fwrite(rbindlist(Filter(is.data.frame, fits)), file.path(path, "recall_phat.csv"))
+} else if (mode == "predict") {
+  # per region: recalled ~ the brain predictors (+ word length and frequency) + DeHaan's 10 task terms (logistic)
+  suppressMessages(library(parallel))
+  words <- add_terms(fread(file.path(path, "recall_model.csv")))
+  task_terms <- gsub("\\s*\\+ \\(1 \\| (electrode|elsess|event)\\)", "", rand)
+  predictors <- list(brain = "event_power + latency + isi_length + prev_power",
+                     word = "event_power + latency + isi_length + prev_power + word_length + word_frequency")
+  jobs <- CJ(lobe = unique(words$lobe), model = names(predictors))
+  fits <- mclapply(seq_len(nrow(jobs)), function(i) {
+    rows <- words[lobe == jobs$lobe[i]]
+    if (jobs$model[i] == "word") rows <- rows[is.finite(word_length) & is.finite(word_frequency)]
+    start <- Sys.time()
+    model <- tryCatch(glmer(as.formula(paste("recalled ~", predictors[[jobs$model[i]]], "+", task_terms)), data = rows,
+                            family = binomial, nAGQ = 0, control = glmerControl(optimizer = "bobyqa", calc.derivs = FALSE)),
+                      error = function(e) { message(jobs$lobe[i], " ", jobs$model[i], ": ", conditionMessage(e)); NULL })
+    if (is.null(model)) return(NULL)
+    message(jobs$lobe[i], " ", jobs$model[i], ": ", nrow(rows), " rows, ", fit_minutes(start), " min")
+    data.table(term = names(fixef(model)), est = fixef(model), se = sqrt(diag(as.matrix(vcov(model)))),
+               lobe = jobs$lobe[i], model = jobs$model[i], n = nrow(rows), nsub = uniqueN(rows$subject))
+  }, mc.cores = cores)
+  fwrite(rbindlist(Filter(is.data.frame, fits)), file.path(path, "recall_model_fixed.csv"))
 }
