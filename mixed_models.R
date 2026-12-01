@@ -1,16 +1,15 @@
 # mixed_models.R -- mixed-effects models on CSVs written by the Python plot scripts (word-on contrast).
 #
-#   Rscript mixed_models.R latency results/latency/hg_latency_word_on_electrodes.csv
 #   Rscript mixed_models.R bands   results/burke_roi_power/roi_power_word_on_alpha_per_electrode.csv
 #                                  (the high-gamma CSV is read from the same place)
-#   Rscript mixed_models.R variance results/variance_structure [cores]   (plot_variance_structure.py)
+#   Rscript mixed_models.R variance results/variance_structure [cores] [bands]   (plot_variance_structure.py;
+#                                  bands e.g. latency: refit only those, the other bands' rows of components.csv kept)
 #   Rscript mixed_models.R single   results/single_subject [cores]       (plot_variance_structure.py --single)
 #   Rscript mixed_models.R recall   results/recall [cores]               (plot_variance_structure.py --recall)
 #   Rscript mixed_models.R predict  results/recall [cores]               (plot_variance_structure.py --recall)
 #
-# latency, bands: one row per electrode (sessions averaged); lobe = ROI without hemisphere, region = anatomical
+# bands: one row per electrode (sessions averaged); lobe = ROI without hemisphere, region = anatomical
 # label without hemisphere; electrodes without a label are dropped.
-#   latency  latency_ms ~ lobe + (1|sub) + (1|sub:lobe) + (1|sub:region) -> latency per lobe, 15 lobe pairs (Holm)
 #   bands    cohens_d ~ lobe * band + (1 + band|sub) + (1|sub:lobe) + (1|sub:lobe:band) + (1|sub:region) + (1|sub:label)
 #            -> per lobe pair, lobe x band interaction contrast (Holm)
 # sub:lobe tests lobe differences against their variability across subjects, not across electrodes. Regions enter
@@ -37,17 +36,7 @@ rand <- "(1 | item) + (1 | sp) + (1 | list) + (1 | subject) + (1 | subj_item) + 
 cores <- if (length(args) >= 3) as.integer(args[3]) else 6
 fit_minutes <- function(start) round(difftime(Sys.time(), start, units = "mins"), 1)
 
-if (mode == "latency") {
-  out <- sub("_electrodes\\.csv$", "_mixed", path)
-  electrodes <- load(path)
-  model <- lmer(latency_ms ~ lobe + (1 | sub) + (1 | sub:lobe) + (1 | sub:region), data = electrodes,
-                control = lmerControl(optimizer = "bobyqa"))
-  lobe_means <- emmeans(model, ~ lobe)
-  lobe_pairs <- pairs(lobe_means, adjust = "holm")
-  fwrite(as.data.frame(lobe_means), paste0(out, "_lobes.csv"))
-  fwrite(as.data.frame(lobe_pairs), paste0(out, "_pairs.csv"))
-  print(lobe_means); print(lobe_pairs)
-} else if (mode == "bands") {
+if (mode == "bands") {
   out <- sub("_alpha_per_electrode\\.csv$", "_mixed", path)
   electrodes <- rbind(load(path)[, band := "alpha"],
                       load(sub("_alpha_", "_high_gamma_", path))[, band := "high_gamma"])
@@ -61,9 +50,13 @@ if (mode == "latency") {
 } else if (mode == "variance") {
   # per lobe and measure, single word events: y ~ rand (+ (1|region) where the lobe has >= 2 subregions).
   # Share of a term = its variance / total. trials.csv: the electrodes plot_variance_structure.py chose.
-  suppressMessages(library(parallel))
+  # Uncertainty of the shares (delta method): each share is theta_k^2 / (1 + sum theta^2) with theta the relative SDs
+  # (sigma profiled out); cov(theta) = 2 * inverse Hessian of the deviance (lme4 calc.derivs; ginv: terms at 0)
+  # -> components_cov.csv, the covariance of the shares (sums of terms: plot_variance_structure GROUPS).
+  suppressMessages({library(parallel); library(MASS)})
   trials <- add_terms(fread(file.path(path, "trials.csv")))
-  jobs <- CJ(lobe = unique(trials$lobe), band = c("alpha", "high_gamma", "latency"))
+  bands <- if (length(args) >= 4) strsplit(args[4], ",")[[1]] else c("alpha", "high_gamma", "latency")
+  jobs <- CJ(lobe = unique(trials$lobe), band = bands)
   fits <- mclapply(seq_len(nrow(jobs)), function(i) {
     lobe_name <- jobs$lobe[i]; band <- jobs$band[i]
     rows <- trials[lobe == lobe_name & is.finite(get(band)) & (band == "latency" | in_power)]   # latency: its own electrodes
@@ -71,14 +64,26 @@ if (mode == "latency") {
     start <- Sys.time()
     region_term <- if (uniqueN(rows$region) >= 2) "+ (1 | region)" else ""
     model <- tryCatch(lmer(as.formula(paste(band, "~", rand, region_term)), data = rows,
-                           control = lmerControl(optimizer = "bobyqa", calc.derivs = FALSE)),
+                           control = lmerControl(optimizer = "bobyqa", calc.derivs = TRUE)),
                       error = function(e) { message(lobe_name, " ", band, ": ", conditionMessage(e)); NULL })
     if (is.null(model)) return(NULL)
     message(lobe_name, " ", band, ": ", nrow(rows), " rows, ", fit_minutes(start), " min")
-    as.data.table(VarCorr(model))[, .(term = grp, var = vcov)][, `:=`(lobe = lobe_name, band = band, n = nrow(rows),
-                                                                       nsub = uniqueN(rows$subject), nel = uniqueN(rows$electrode))]
+    theta <- getME(model, "theta"); total <- 1 + sum(theta^2); share <- c(theta^2, 1) / total
+    jacobian <- rbind(diag(2 * theta / total, length(theta)), 0) - outer(share, 2 * theta / total)
+    terms <- c(sub("\\.\\(Intercept\\)$", "", names(theta)), "Residual")
+    share_cov <- jacobian %*% (2 * ginv(model@optinfo$derivs$Hessian)) %*% t(jacobian)
+    list(components = as.data.table(VarCorr(model))[, .(term = grp, var = vcov)][, `:=`(
+           lobe = lobe_name, band = band, n = nrow(rows), nsub = uniqueN(rows$subject), nel = uniqueN(rows$electrode))],
+         cov = data.table(term = rep(terms, length(terms)), term2 = rep(terms, each = length(terms)),
+                          cov = as.vector(share_cov), lobe = lobe_name, band = band))
   }, mc.cores = min(nrow(jobs), cores))
-  fwrite(rbindlist(Filter(is.data.frame, fits)), file.path(path, "components.csv"))
+  fits <- Filter(is.list, fits)
+  for (part in c("components", "cov")) {
+    out <- file.path(path, if (part == "cov") "components_cov.csv" else "components.csv")
+    table <- rbindlist(lapply(fits, `[[`, part))
+    if (length(args) >= 4 && file.exists(out)) table <- rbind(fread(out)[!(band %in% bands)], table)
+    fwrite(table, out)
+  }
 } else if (mode == "single") {
   # the variance model within one subject (Riley), occipital, all the subject's electrodes; subjects with >= 5
   # electrodes and >= 2 sessions; (1|region) where the subject has >= 2 subregions

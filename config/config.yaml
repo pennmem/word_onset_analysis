@@ -75,7 +75,7 @@ min_sample_rate_hz: 499
 #   high gamma (100/120/150 Hz) were measured at ~1.0x their neighbours (30 US
 #   subjects, 2026-10-01); data_check records line_100/120/150 for every session
 #   so any that do carry harmonics are visible. A number notches the harmonics up
-#   to it as well (site-uniform, helper.notch_filter).
+#   to it as well, of the subject's own mains frequency (helper.notch_filter).
 notch_harmonics_up_to_hz: 150
 # max_line_harmonic_ratio: sessions whose 100/120/150 Hz mains-harmonic peak
 #   exceeds this multiple of the neighbouring power (data_check line_*) are

@@ -308,12 +308,6 @@ File: img/figS1_power_subjects.png Graphic file (type bmp)
 <img/figS1_power_subjects.png>
 File: img/variance_components_power.png Graphic file (type bmp)
 <img/variance_components_power.png>
-File: img/fig1c_single_subject.png Graphic file (type bmp)
-<img/fig1c_single_subject.png>
-LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <7> on input line 90.
-LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <5> on input line 90.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
@@ -326,8 +320,12 @@ File: img/fig2c_propagation_shift.png Graphic file (type bmp)
 <img/fig2c_propagation_shift.png>
 File: img/fig4d_amp_latency.png Graphic file (type bmp)
 <img/fig4d_amp_latency.png>
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <7> on input line 98.
+LaTeX Font Info:    External font `cmex10' loaded for size
+(Font)              <5> on input line 98.
 
-LaTeX Warning: Float too large for page by 23.38837pt on input line 101.
+LaTeX Warning: Float too large for page by 35.38837pt on input line 100.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
@@ -375,4 +373,4 @@ LaTeX Warning: `!h' float specifier changed to `!ht'.
 Package rerunfilecheck Info: File `proposal.out' has not changed.
 (rerunfilecheck)             Checksum: D41D8CD98F00B204E9800998ECF8427E;0.
  )
-Output written on proposal.xdv (10 pages, 144224 bytes).
+Output written on proposal.xdv (10 pages, 145364 bytes).

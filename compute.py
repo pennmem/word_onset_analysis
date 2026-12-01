@@ -74,8 +74,9 @@ BEH = "word_on"
 SYNC = {"alpha": "ciplv", "high_gamma": "aec_c"}
 HG_SUBBANDS = [(f, f + 10) for f in range(70, 150, 10)]
 ENV_STEP_MS = 10          # stored per-trial high-gamma envelope resolution
-VERSION = "single_pass_8"   # 2: envelopes float32 (float16 overflowed); 3-4: PAC (since removed);
-#                            5: epochs 0-1000 ms, 200 ms every 100 ms; 6: recalled_hi; 7: per-trial spectrum bins; 8: spectrum to 150 Hz + native trial-mean spectra
+VERSION = "single_pass_9"   # 2: envelopes float32 (float16 overflowed); 3-4: PAC (since removed);
+#                            5: epochs 0-1000 ms, 200 ms every 100 ms; 6: recalled_hi; 7: per-trial spectrum bins; 8: spectrum to 150 Hz + native trial-mean spectra;
+#                            9: notch only the subject's own mains harmonics (US: 120 Hz; was 100, 120, 150 Hz)
 
 
 def _crop(eeg: Any, win: tuple[float, float]) -> np.ndarray:

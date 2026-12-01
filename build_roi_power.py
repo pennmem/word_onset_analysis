@@ -473,50 +473,6 @@ def subject_roi_table(elec_df, min_electrodes=1, db=10.0):
                                           min_electrodes=min_electrodes)
 
 
-def run_latency_stage(save_root, beh, band, args, lobe_of):
-    """Time course of the contrast (gamma only)."""
-    if fc.bands[band][0] < TIMING_MIN_HZ:
-        return
-    bin_df = collect_bin_table(save_root, beh, band, lobe_of, args.n_sessions)
-    if len(bin_df) == 0:
-        print("[latency] these pickles carry no per-bin data; skipping.")
-        return
-    tbl = subject_roi_bin_table(bin_df, min_electrodes=args.min_electrodes)
-    stats = fc.bin_stats(tbl, "bin_ms", "d")
-
-    # after the min-electrodes cut
-    elec_counts = (bin_df[bin_df["roi"].isin(set(tbl["roi"]))]
-                   .groupby("roi").agg(n_elec=("label", "nunique"),
-                                       n_sub=("sub", "nunique")).reset_index())
-    print("\n[latency] electrodes per ROI:")
-    print(elec_counts.sort_values("n_elec", ascending=False).to_string(index=False))
-
-    tag = f"{beh}_{band}_{fc.POWER_MODE}_{fc.TIME_BIN_MS}ms"
-    os.makedirs(args.out_dir, exist_ok=True)
-    elec_counts.to_csv(fc.table_path(join(args.out_dir, f"power_timecourse_{tag}_counts.csv")),
-               index=False)
-    stats.to_csv(fc.table_path(join(args.out_dir, f"power_timecourse_{tag}_stats.csv")),
-                 index=False)
-    tbl.to_csv(fc.table_path(join(args.out_dir, f"power_timecourse_{tag}_per_subject.csv")),
-               index=False)
-    path = fc.roi_curve_figure(stats, "bin_ms", join(args.out_dir, f"power_timecourse_{tag}"),
-                               "Time after word onset (ms)", "Cohen's d")
-    sig = stats[stats["q"] < 0.05]
-    print(f"[latency] {tbl['sub'].nunique()} subjects, "
-          f"{stats['bin_ms'].nunique()} bins x {stats['roi'].nunique()} ROIs; "
-          f"{len(sig)} cells at q<0.05")
-    if len(sig):
-        # peak per ROI, not earliest significant cell (that surfaces tiny
-        # suppressions, e.g. L-frontal @ 75 ms d=-0.02, as onsets)
-        peaks = (sig.loc[sig.groupby("roi")["mean"].idxmax()]
-                    .sort_values("mean", ascending=False).head(4))
-        print("[latency] strongest ROIs (peak bin):")
-        for _, row in peaks.iterrows():
-            print(f"          {row['roi']:<14} peak @ {row['bin_ms']:>4.0f} ms  "
-                  f"d={row['mean']:+.3f}  q={row['q']:.1e}")
-    print(f"[latency] wrote {path}")
-
-
 # Occipital subregions for the spectrum curves: {fine label: (panel, line)}.
 SPECTRUM_SUBREGIONS = {"L fusiform gyrus": ("Fusiform", "L"), "R fusiform gyrus": ("Fusiform", "R"),
                        "L lateral occipital cortex": ("Lateral occipital", "L"),
@@ -603,7 +559,6 @@ def run_plot_stage(save_root, beh, band, args):
     lobe_of = fc.load_burke_maps()
     if band == "spectrum":
         return run_spectrum_stage(save_root, beh, args, lobe_of)
-    run_latency_stage(save_root, beh, band, args, lobe_of)
     elec_df = collect_electrode_table(save_root, beh, band, lobe_of, args.n_sessions)
     per_elec, tbl = subject_roi_table(elec_df, db=20.0 if fc.POWER_MODE == "hilbert" else 10.0,
                                       min_electrodes=args.min_electrodes)
@@ -641,51 +596,6 @@ def parse_args() -> argparse.Namespace:
     if args.n_sessions is not None and args.n_subjects is not None:
         raise ValueError("pass only one of --n-sessions / --n-subjects")
     return args
-
-
-# --------------------------- latency (time-bin) stage -------------------------
-def collect_bin_table(save_root, beh, band, lobe_of, n_sessions=None):
-    """Per-(subject, electrode, time-bin) Cohen's d -> tidy frame.
-
-    Mirrors collect_electrode_table's aggregation: sessions of one subject are
-    averaged per electrode LABEL first, so a 4-session subject does not outweigh
-    a 1-session subject.
-    """
-    files = fc.session_files(power_dir(save_root, beh, band), "_power.pkl", n_sessions)
-    rows, centers = [], None
-    for f in tqdm(files, desc="load bins"):
-        try:
-            pkl = fc.load_pickle(str(f))
-        except Exception:
-            continue
-        if pkl.get("cohens_d_bins") is None:
-            continue
-        if centers is None:
-            centers = np.asarray(pkl["bin_centers_ms"], float)
-        sub = str(pkl["sid"][0])
-        elec_rois = fc.roi_of_reg_full(pkl["reg_full"], lobe_of)
-        d_bins = np.asarray(pkl["cohens_d_bins"], float)
-        for label, roi, d_row in zip(pkl["labels"], elec_rois, d_bins):
-            if roi is None:
-                continue
-            for k, val in enumerate(d_row):
-                if np.isfinite(val):
-                    rows.append((sub, str(label), roi, float(centers[k]), float(val)))
-
-    if not rows:
-        return pd.DataFrame(columns=["sub", "label", "roi", "bin_ms", "d"])
-    df = pd.DataFrame(rows, columns=["sub", "label", "roi", "bin_ms", "d"])
-    return (df.groupby(["sub", "label", "roi", "bin_ms"], as_index=False)["d"]
-              .mean())
-
-
-def subject_roi_bin_table(bin_df, min_electrodes=3):
-    """(subject, ROI, bin) mean d, applying the same electrode floor as the
-    collapsed figure so the two describe the same cells."""
-    per_sub = (bin_df.groupby(["sub", "roi", "bin_ms"])
-                     .agg(d=("d", "mean"), n_elec=("label", "nunique"))
-                     .reset_index())
-    return per_sub[per_sub["n_elec"] >= min_electrodes].reset_index(drop=True)
 
 
 def main() -> None:

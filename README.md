@@ -46,7 +46,7 @@ snakemake paper / simulations --cores 4   # paper figures (on hold) / validity c
 
 Proposal stages, in order (Snakefile; each figure's rules in plot_variance_structure.py's docstring):
 `plot_boxplots.py --measure power` (1A), `plot_variance_structure.py` (1B, 2A, 3D, S1B, noise ceilings),
-`--single` (1C), `plot_timing.py` (2B-D, 3A-C, S2-S3), `--recall` (4), `plot_variability.py` (S1A),
+`--single` (single-subject check), `plot_timing.py` (2B-D, 3A-B, 4A, S2-S3), `--recall` (4), `plot_variability.py` (S1A),
 then the figures are copied to `proposal/img/` and `proposal.tex` is recompiled.
 
 `prepare_sessions.py` writes the session list and per-session artifacts under
@@ -99,8 +99,7 @@ compute.py                  per session, one load: alpha + spectrum power (multi
 plot_boxplots.py            power + synchrony per ROI (subject and mean +/- CI versions)
 plot_spectrum.py            t per ROI x frequency bin
 plot_epoch_network.py       200 ms epoch synchrony network (hubs + edges)
-plot_latency.py             high-gamma half-max latency / order of activation
-plot_anticipation.py        high-gamma response after short vs long waits (paper)
+plot_latency.py             shared high-gamma helpers: responsive electrodes, per-event envelope, half-maximum
 plot_variance_structure.py  proposal: variance components, alpha vs high gamma, carry-over, single subjects, SME;
                             every figure's event rules and power units
 plot_timing.py              proposal: waveforms, latency lags, ISI effects

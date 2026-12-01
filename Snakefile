@@ -28,12 +28,10 @@ COMPUTED = [] if SMOKE else [f"{DONE}/real/compute"]   # smokescreen: the cache 
 SWEEP_TAGS = [t for tags in SWEEPS.values() for t in tags]   # recovery sweeps: compute only
 # paper (on hold) and simulations: plot script -> its figure subdirectory ("" = the script writes its own subdirectories)
 PLOTS = {"plot_boxplots": "", "plot_spectrum": "burke_roi_power", "plot_epoch_network": "burke_roi_synchrony",
-         "plot_latency": "latency", "plot_anticipation": "latency",
          "plot_decoding": "decoding", "plot_reliability": "reliability"}
 # proposal/img name -> figure (proposal order)
 PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",                    # 1A
             "variance_components_power": "variance_structure/variance_components_power.png",  # 1B
-            "fig1c_single_subject": "single_subject/single_subject_shares.png",              # 1C
             "variance_components_latency": "variance_structure/variance_components_latency.png",  # 2A
             "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # 2B
             "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 2C
@@ -41,7 +39,7 @@ PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",    
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 3A
             "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 3B
             "carryover": "variance_structure/carryover.png",                                 # 3C
-            "fig4a_word_contrasts": "recall/word_contrasts.png",                             # 4A
+            "fig4a_word_contrasts": "timing/word_contrasts.png",                             # 4A
             "fig4b_recall_model": "recall/recall_model.png",                                 # 4B
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
             "alpha_hg_across_electrodes": "variance_structure/alpha_hg_across_electrodes.png",  # S1B
@@ -95,7 +93,7 @@ rule variance:       # 1B, 2A, 3C, S1B; noise ceilings (R variance fits run once
     threads: workflow.cores
     shell: f"{PY} plot_variance_structure.py --cores {{threads}} --out-dir {FIG}/variance_structure"
 
-rule single_subject: # 1C (needs the group fit)
+rule single_subject: # check, not in the proposal (needs the group fit)
     input: rules.variance.output
     output: touch(f"{DONE}/real/single_subject")
     threads: workflow.cores
@@ -118,7 +116,7 @@ rule variability:    # S1A
     shell: f"{PY} plot_variability.py --out-dir {FIG}/variability"
 
 rule proposal:       # copy the figures, recompile (full run only: the smokescreen leaves proposal/ alone)
-    input: rules.power.output, rules.single_subject.output, rules.timing.output, rules.recall.output, rules.variability.output
+    input: rules.power.output, rules.timing.output, rules.recall.output, rules.variability.output
     output: touch(f"{DONE}/proposal")
     run:
         if not SMOKE:

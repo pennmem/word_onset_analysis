@@ -9,6 +9,7 @@
 # (full cohort, as the real analyses); figures/results -> */simulations/<tag>/.
 # SIM_PLOT_TAGS: plot only these tags (default: all SIM_TAGS; e.g. sweeps are compute only).
 # WORKERS: compute.py workers (default 3; ~6 GB each at peak).
+# STREAM_ONLY=1: stop after the compute (no paper plot stages).
 cd "${0:A:h}"
 PY=~/.venvs/phase_viz/bin/python; B=${1:-10}
 ROOT=$($PY -c "from project_paths import SCRATCH_DIR; print(SCRATCH_DIR)" 2>/dev/null | tail -1)
@@ -33,22 +34,20 @@ for ((i = 1; i <= ${#SUBS}; i += B)); do
   done
   drop_raw; echo "$batch" >> $DONE
 done
+(( ${STREAM_ONLY:-0} )) && exit 0   # STREAM_ONLY=1: compute only (the proposal stages run from the Snakefile)
 for t in ${=SIM_PLOT_TAGS:-${SIM_TAGS:-real}}; do
   F=figures; R=results; S=()
   [[ $t != real ]] && F=figures/simulations/$t && R=results/simulations/$t && S=(--simulation-tag $t)
   case $t in   # a control runs only the analyses it tests; real, nulls and strong run all
     leak_frontal) only=(plot_boxplots plot_epoch_network) ;;
-    hg_latency) only=(plot_latency) ;;
     *) only=() ;;
   esac
   for s d in plot_boxplots . plot_spectrum burke_roi_power \
-             plot_epoch_network burke_roi_synchrony plot_latency latency \
-             plot_anticipation latency plot_decoding decoding plot_reliability reliability; do
+             plot_epoch_network burke_roi_synchrony plot_decoding decoding plot_reliability reliability; do
     (( ${#only} )) && (( ! ${only[(Ie)$s]} )) && continue
     CML_DATA_SOURCE=local $PY $s.py $S --out-dir $F/$d   # figures from the cache
   done
   (( ${#only} )) && continue
-  Rscript mixed_models.R latency $R/latency/hg_latency_word_on_electrodes.csv
   Rscript mixed_models.R bands $R/burke_roi_power/roi_power_word_on_alpha_per_electrode.csv
   [[ $t == real ]] && $PY plot_mixed.py
 done

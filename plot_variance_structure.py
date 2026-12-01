@@ -1,7 +1,7 @@
 """plot_variance_structure.py -- where the event response varies.
 
 Reads compute.py's power pickles (alpha, high gamma). Every figure's rules (event_mask, imported by the other plot
-scripts): scored lists, serial positions 2-12 (position 1 follows the countdown and is not in the events), outlier
+scripts): scored lists, serial position 2 on (position 1 follows the countdown, with no ISI before it), outlier
 events dropped per electrode (whole-clip high-gamma peak, log event high-gamma or alpha power > OUTLIER_MAD x MAD).
 Power: the event's power minus the session's mean ISI power, over the pooled SD of Cohen's d (its mean over events
 is Cohen's d; both constants from all the session's events). Latency: cross-correlation (xcorr_latency).
@@ -9,8 +9,8 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
   1. Variance components (mixed_models.R variance): DeHaan 2026 ch. 3's random intercepts (word, serial
      position, list, subject, subject:word, session, subject:serial position, list:serial position, list in
      session, session:serial position), plus region, electrode, electrode in session and the event shared by a
-     lobe's electrodes; residual: electrode and event. At most --max-electrodes random electrodes per subject
-     and lobe (seed 0; refit: --refit). Stacked shares per lobe, power and latency apart.
+     lobe's electrodes; residual: electrode and event. Every electrode (--max-electrodes M: at most M random
+     electrodes per subject and lobe, seed 0; refit: --refit). Stacked shares per lobe, power and latency apart.
   2. Alpha vs high gamma: per subject r across electrodes of Cohen's d and of |Cohen's d|; per lobe, subjects' mean
      Fisher z vs 0, BH-FDR over lobes. Prevalence: paired t (event vs ISI) over events per electrode, BH-FDR 0.05.
      Noise ceilings (Aims 1-2): per subject x lobe (>= 2 electrodes), serial-position and list means out within
@@ -20,16 +20,14 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
   3. Carry-over (responsive electrodes): per electrode-session, serial-position means out, r between each event's response and the one
      1 / 2 events back in the same list; r with the previous event after long - short ISIs (session median).
      Sessions -> electrode -> subject x lobe; t vs 0, BH-FDR over lobes (fc.roi_stats).
-  4. --single (proposal Fig. 1C): the section 1 model within single subjects (mixed_models.R single), occipital,
+  4. --single (check, not in the proposal): the section 1 model within single subjects (mixed_models.R single), occipital,
      subjects with >= 5 electrodes and >= 2 sessions, all their electrodes; shares of the group model's occipital
      row, the mean single subject and the subject with the most electrodes x sessions. Sections 1-3 skipped.
-  5. --recall (proposal Fig. 4): DeHaan 2026 ch. 3.4.9's subsequent memory effect on high-gamma power during the
+  5. --recall (check, not in the proposal): DeHaan 2026 ch. 3.4.9's subsequent memory effect on high-gamma power during the
      event and during the ISI before it (in the power units above) and latency (ms, responsive electrodes); per
      electrode-session, measure ~ recalled (standard) and ~ recalled + predicted recall (adjusted; mixed_models.R
      recall: his behavioural model). Coefficients averaged per subject and region; t vs 0 across subjects, BH-FDR
-     over regions. Also basic word features (English sessions; word_norms): the same measures for words above minus
-     below the session's median length, SUBTLEX-US frequency, the same averaging and test.
-     Sections 1-3 skipped.
+     over regions. Sections 1-3 skipped. (Word length / frequency contrasts, Fig. 4A: plot_timing.py.)
   6. --recall (proposal Fig. 4; responsive electrodes): recall predicted per region (mixed_models.R predict; logistic, DeHaan's 10 task
      terms) from the event's high-gamma power, its latency, the ISI length before it and the previous event's power,
      then the same plus word length and frequency (English sessions); every predictor z-scored within session and
@@ -42,6 +40,7 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
 """
 from __future__ import annotations
 
+import functools
 import glob
 import os
 import subprocess
@@ -61,8 +60,8 @@ from plot_latency import half_max, response, responsive
 
 BEH = "word_on"
 OUTLIER_MAD = 10
-LMM_MAX_ELECTRODES = 5
-SP_RANGE = (2, 12)
+LMM_MAX_ELECTRODES = None   # every electrode (a number: at most that many random electrodes per subject and lobe)
+SP_RANGE = (2, np.inf)   # every position but the first (FR1 / catFR1 lists of 12 words, pyFR 15)
 BANDS = {"alpha": "Alpha power", "high_gamma": "High-gamma power", "latency": "High-gamma latency\n(responsive electrodes)"}
 GROUPS = {   # stacked share segments: label -> (model terms, colour)
     "Subject": (["subject"], "#1f4fa3"), "Region": (["region"], "#17becf"), "Electrode": (["electrode"], "#d62728"),
@@ -108,6 +107,18 @@ def usable_sessions(save_root: str):
             yield pkls, in_task[:, None] & kept
 
 
+def electrode_templates(save_root: str) -> dict:
+    """Electrode -> its average high-gamma curve over all its sessions (usable events, Cohen's d units, sessions
+    weighted equally): the one template of its single-event cross-correlation latencies, so every session shares
+    the template's half-maximum (a per-session template moves it with each session's noise)."""
+    curves = {}
+    for pkls, usable in usable_sessions(save_root):
+        p = pkls["high_gamma"]; x = response(p)[0] / pooled_sd(np.asarray(p["trial_pow_hi"], float), np.asarray(p["trial_pow_lo"], float))[:, None]
+        for c in np.flatnonzero(usable.sum(0) >= 20):
+            curves.setdefault(f"{p['sid'][0]}|{p['labels'][c]}", []).append(np.nanmean(x[usable[:, c], c], 0))
+    return {el: np.mean(v, 0) for el, v in curves.items()}
+
+
 def power_response(pkl: dict) -> np.ndarray:
     """(events, electrodes) event power minus the session's mean ISI power, over the pooled SD of Cohen's d."""
     on, off = np.asarray(pkl["trial_pow_hi"], float), np.asarray(pkl["trial_pow_lo"], float)
@@ -134,7 +145,8 @@ def xcorr_latency(x: np.ndarray, t: np.ndarray, max_lag_ms: float = 200,
     """(latency, best r) per event by cross-correlation (Woody 1967): the electrode's average curve (template, zero
     before word onset) slid over each event's curve within 0-800 ms; latency = template half-max latency + the lag
     of the best Pearson r (all events kept; best r saved for cutoff checks); NaN where the template has no half-max.
-    `tmp`: another template (e.g. the electrode's average when x holds condition averages)."""
+    `tmp`: another template (electrode_templates: the electrode's average over its sessions; or the other
+    condition's average when x holds condition averages)."""
     tmp = np.nanmean(x, 0) if tmp is None else tmp
     template_latency = half_max(tmp, t)[0]
     if not np.isfinite(template_latency):
@@ -169,12 +181,17 @@ CONTRASTS = {"recalled": "Recalled −\nnot recalled", "length": "Long −\nshor
 ENGLISH_SHARE = 0.9   # sessions with >= 90% of words in SUBTLEX-US (the rest use the Spanish word pool)
 
 
+@functools.lru_cache
+def subtlex_frequency() -> dict:
+    """Word (lower case) -> SUBTLEX-US log10 frequency (paths.word_norms)."""
+    subtlex = pd.read_csv(project_paths.get("word_norms") / "subtlex" / "x" / "SUBTLEXus74286wordstextversion.txt", sep="\t")
+    return dict(zip(subtlex["Word"].astype(str).str.lower(), subtlex["Lg10WF"]))
+
+
 def word_norms(items: pd.Series) -> pd.DataFrame:
     """Per word: letters and SUBTLEX-US log10 frequency (paths.word_norms); a plural falls back to its singular
     (catFR pools)."""
-    norms_dir = project_paths.get("word_norms")
-    subtlex = pd.read_csv(norms_dir / "subtlex" / "x" / "SUBTLEXus74286wordstextversion.txt", sep="\t")
-    tables = {"frequency": dict(zip(subtlex["Word"].astype(str).str.lower(), subtlex["Lg10WF"]))}
+    tables = {"frequency": subtlex_frequency()}
 
     def lookup(word: str, table: dict) -> float:
         for form in (word, word[:-3] + "y" if word.endswith("ies") else "", word[:-2] if word.endswith("es") else "",
@@ -190,11 +207,9 @@ def word_norms(items: pd.Series) -> pd.DataFrame:
 
 def recall_sme_figure(tdir: str, out_dir: str) -> None:
     """5. Per electrode-session OLS of each measure on recalled (standard SME) and on recalled + predicted recall
-    (adjusted SME). Word features (English sessions): mean of each measure for words above minus below the session's
-    median length (long - short) / frequency (rare - frequent). Per subject and region mean over electrode-sessions; t vs 0, BH-FDR
-    over regions."""
+    (adjusted SME). Per subject and region mean over electrode-sessions; t vs 0, BH-FDR over regions. A check, not in
+    the proposal (the word contrasts, Fig. 4A: plot_timing.py)."""
     words = pd.read_csv(join(tdir, "behaviour.csv")).merge(pd.read_csv(join(tdir, "recall_phat.csv")), on=["session", "event"])
-    words = words.join(word_norms(words["item"]), on="item")
     words_by_session = {sess: w.set_index("event") for sess, w in words.groupby("session")}
     rows = []
     for path in tqdm(sorted(glob.glob(join(tdir, "sme", "*.npz"))), desc="SME"):
@@ -203,8 +218,6 @@ def recall_sme_figure(tdir: str, out_dir: str) -> None:
             continue
         session_words = words_by_session[str(arrays["session"])].reindex(arrays["event"])
         recalled, predicted = session_words["recalled"].to_numpy(), session_words["phat"].to_numpy()
-        english = session_words["frequency"].notna().mean() >= ENGLISH_SHARE
-        features = {k: session_words[k].to_numpy(float) for k in ("length", "frequency")} if english else {}
         for measure in SME_MEASURES:
             for c, lobe in enumerate(arrays["lobe"]):
                 if not np.isfinite(arrays["latency"][:, c]).any():   # responsive electrodes (those given a latency)
@@ -216,21 +229,16 @@ def recall_sme_figure(tdir: str, out_dir: str) -> None:
                 row = {"sub": str(arrays["subject"]), "roi": f"B-{lobe}", "measure": measure,
                        "standard": np.linalg.lstsq(np.c_[ones, recalled[finite]], values[finite], rcond=None)[0][1],
                        "recalled": np.linalg.lstsq(np.c_[ones, recalled[finite], predicted[finite]], values[finite], rcond=None)[0][1]}
-                for k, f in features.items():
-                    high, low = finite & (f > np.nanmedian(f)), finite & (f < np.nanmedian(f))
-                    diff = values[high].mean() - values[low].mean()
-                    row[k] = (-diff if k == "frequency" else diff) if min(high.sum(), low.sum()) >= 10 else np.nan
                 rows.append(row)
-    per_subject = pd.DataFrame(rows).groupby(["sub", "roi", "measure"], as_index=False)[["standard", *CONTRASTS]].mean()
+    per_subject = pd.DataFrame(rows).groupby(["sub", "roi", "measure"], as_index=False)[["standard", "recalled"]].mean()
     stats = pd.concat([fc.roi_stats(per_subject[per_subject["measure"] == m].dropna(subset=[k]), k).assign(measure=m, contrast=k)
-                       for k in ("standard", *CONTRASTS) for m in SME_MEASURES], ignore_index=True)
+                       for k in ("standard", "recalled") for m in SME_MEASURES], ignore_index=True)
     per_subject.to_csv(join(tdir, "sme_subjects.csv"), index=False); stats.to_csv(join(tdir, "sme_stats.csv"), index=False)
     print(stats[["contrast", "measure", "roi", "n_subjects", "mean", "sem", "q"]].round(4).to_string(index=False))
     # one panel per measure, the contrasts as x categories; mean +/- SEM dots as 3B
     fig, axes = plt.subplots(1, len(SME_MEASURES), figsize=(13, 3.6), layout="constrained")
     for ax, (m, label) in zip(axes, SME_MEASURES.items()):
-        fc.roi_dot_panel(ax, {tick: stats[(stats["contrast"] == k) & (stats["measure"] == m)] for k, tick in CONTRASTS.items()},
-                         label)
+        fc.roi_dot_panel(ax, {CONTRASTS["recalled"]: stats[(stats["contrast"] == "recalled") & (stats["measure"] == m)]}, label)
         if ax is not axes[0]:
             ax.get_legend().remove()
     fig.savefig(join(out_dir, "recall_sme.png"), dpi=200); plt.close(fig)
@@ -286,15 +294,7 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     fixed = fixed.assign(roi="B-" + fixed["lobe"], mean=fixed["est"], sem=fixed["se"])
     fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
-    contrasts = pd.read_csv(join(tdir, "sme_stats.csv"))
-    fig, axes = plt.subplots(1, 2, figsize=(6.5, 2.8), layout="constrained")   # 4A: the word's effect on the response
-    for ax, m in zip(axes, ("event_power", "latency")):
-        fc.roi_dot_panel(ax, {CONTRASTS[k]: contrasts[(contrasts["contrast"] == k) & (contrasts["measure"] == m)]
-                              for k in ("length", "frequency")}, SME_MEASURES[m])
-        ax.get_legend().remove()
-    fc.legible(fig, 6.5)   # printed width in the proposal (in)
-    fig.savefig(join(out_dir, "word_contrasts.png"), dpi=200); plt.close(fig)
-    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")   # 4B: the recall model
+    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")   # 4B: the recall model (4A: plot_timing.py)
     fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "word") & (fixed["term"] == k)]
                           for k in RECALL_MODELS["word"]}, "Log-odds of recall per SD")
     ax.legend(frameon=False, ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
@@ -375,7 +375,7 @@ def main() -> None:
         "--refit": dict(action="store_true", help="refit the single-event mixed models"),
         "--cores": dict(type=int, default=6, help="parallel model fits in R"),
         "--max-electrodes": dict(type=int, default=LMM_MAX_ELECTRODES, help="per subject and lobe, in the models"),
-        "--single": dict(action="store_true", help="4. single-subject fits (Fig. 1C) instead of sections 1-3"),
+        "--single": dict(action="store_true", help="4. single-subject fits (check) instead of sections 1-3"),
         "--recall": dict(action="store_true", help="5. subsequent memory effect (Fig. 4) instead of sections 1-3")})
     os.makedirs(args.out_dir, exist_ok=True)
     tdir = os.path.dirname(fc.table_path(join(args.out_dir, "x")))
@@ -386,6 +386,7 @@ def main() -> None:
 
     if not args.from_csv:
         trial_rows, electrode_rows, recall_rows = [], [], []
+        templates = electrode_templates(save_root)
         if args.recall:
             os.makedirs(join(tdir, "sme"), exist_ok=True)
         for fname in tqdm(names, desc="sessions"):
@@ -415,7 +416,7 @@ def main() -> None:
                 latency = np.full(hg_resp.shape, np.nan)
                 for c in np.flatnonzero(is_resp & (lobe != None)):  # noqa: E711
                     if usable[:, c].sum() >= 20:
-                        latency[usable[:, c], c] = xcorr_latency(curves[usable[:, c], c], t)[0]
+                        latency[usable[:, c], c] = xcorr_latency(curves[usable[:, c], c], t, tmp=templates.get(f"{sub}|{hg_pkl['labels'][c]}"))[0]
                 recall_rows.append(task[use].assign(subject=sub, session=sess, experiment=str(hg_pkl["sid"][1]),
                                                     event=np.flatnonzero(use),
                                                     recalled=events["correct_recall"].to_numpy(float)[use]))
@@ -432,7 +433,7 @@ def main() -> None:
                 ev_mask = use & np.isfinite(hg_resp[:, c]) & np.isfinite(alpha_resp[:, c])
                 if ev_mask.sum() < 20:
                     continue
-                lat, r_xc = xcorr_latency(curves[ev_mask, c], t) if is_resp[c] else (np.full(ev_mask.sum(), np.nan),) * 2
+                lat, r_xc = xcorr_latency(curves[ev_mask, c], t, tmp=templates.get(el)) if is_resp[c] else (np.full(ev_mask.sum(), np.nan),) * 2
                 subregion = hg_pkl["reg_full"][c]   # hemispheres pooled
                 trial_rows.append(task[ev_mask].assign(subject=sub, electrode=el, session=sess, lobe=lobe[c],
                                                        region=subregion[2:] if subregion[:2] in ("L ", "R ") else subregion, event=np.flatnonzero(ev_mask), alpha=alpha_resp[ev_mask, c], high_gamma=hg_resp[ev_mask, c],
@@ -443,13 +444,6 @@ def main() -> None:
                     series = series - pd.Series(series).groupby(sp).transform("mean").to_numpy()
                     corrs.update({f"r1_{k}": lag_r(series, sp, list_num, 1), f"r2_{k}": lag_r(series, sp, list_num, 2),
                                   f"r1long_{k}": lag_r(series, sp, list_num, 1, long_blank), f"r1short_{k}": lag_r(series, sp, list_num, 1, short_blank)})
-                if is_resp[c]:   # serial-position and list means out
-                    lat_dev, power_dev = np.full(len(ev_mask), np.nan), np.where(ev_mask, hg_resp[:, c], np.nan); lat_dev[ev_mask] = lat
-                    for grouping in (sp, list_num):
-                        lat_dev = lat_dev - pd.Series(lat_dev).groupby(grouping).transform("mean").to_numpy()
-                        power_dev = power_dev - pd.Series(power_dev).groupby(grouping).transform("mean").to_numpy()
-                    both = np.isfinite(lat_dev) & np.isfinite(power_dev)
-                    corrs["r_power_lat"] = np.corrcoef(power_dev[both], lat_dev[both])[0, 1] if both.sum() >= 20 else np.nan
                 electrode_rows.append({**corrs, "subject": sub, "electrode": el, "session": sess, "lobe": lobe[c], "responsive": bool(is_resp[c]),
                                        "d_alpha": alpha_resp[ev_mask, c].mean(), "d_hg": hg_resp[ev_mask, c].mean(), "n": ev_mask.sum(),
                                        "pa_sum": alpha_diff[ev_mask, c].sum(), "pa_sq": (alpha_diff[ev_mask, c] ** 2).sum(),

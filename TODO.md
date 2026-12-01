@@ -3,7 +3,9 @@
 ## On hold
 - **50 Hz harmonic notches (2026-11-20).** `helper.notch_filter` notches 100 and 150 Hz (50 Hz-mains harmonics,
   for Freiburg sites) in every subject, but none of the 361 analysed subjects is from Freiburg: all are 60 Hz US
-  sites. Removes 4 Hz at the centre of the 70-150 Hz band for nothing. Fix (60 Hz family only) at the next recompute.
+  sites. Removes 4 Hz at the centre of the 70-150 Hz band for nothing. Fixed in code 2026-12-01 (each subject's own mains
+  family; compute VERSION single_pass_9); recompute and every simulation tag pending. `compute.MAINS_HZ` still leaves
+  50 / 100 Hz out of the spectrum bins (paper only).
 - **ISI design per session (Riley, 2026-11-19).** 148 of 931 sessions labelled 750-1000 ms (48 subjects,
   R1275D-R1425D, catFR1/FR1; 8 subjects have both kinds) have ISIs spread evenly over ~780-1180 ms, a design,
   not stray pauses (only 1 word in all data > 1300 ms, 5.3 s). Session-median splits (3A-C) are unaffected; the
@@ -49,11 +51,14 @@ connectivity is Aim 4 since 2026-11-08 (paper's synchrony figures; variance spli
 in the proposal text. Every model or analysis choice and its run cost goes to the user before running.
 
 **Data coverage (what does not use all the data yet)**
-- Variance model (Figs. 1B, 2B): at most 5 random electrodes per subject x lobe. Power: frontal 19% of electrodes,
-  temporal 20%, parietal 36%, limbic 45%, occipital 55%, hippocampus 66%. Latency: 69-93% of responsive electrodes.
+- Variance model (Figs. 1B, 1C group row, 2A; rechecked 2026-12-01): all 361 subjects, but at most 5 random electrodes
+  per subject x lobe (seed 0). Power: frontal 19% of electrodes, temporal 20%, parietal 36%, limbic 45%, occipital 55%,
+  hippocampus 66%. Latency: frontal 69%, occipital 69%, temporal 77%, hippocampus 84%, parietal 92%, limbic 93% of
+  responsive electrodes. Options: all electrodes (power ~5x rows in frontal / temporal, untested run time), or keep
+  the cap as a design choice (equal weight per subject) and check a second seed.
   Task effects, coupling and prevalence already use all electrodes.
-- Serial positions 13-15 of pyFR (1.6% of events, 21% of pyFR's) are dropped from the model, task effects and coupling:
-  decide whether to keep them. Position 1 (no blank baseline) and practice lists stay out on purpose.
+- Serial positions 13-15 of pyFR: kept from the next recompute on (SP_RANGE = 2 on, 2026-12-01). Position 1 (no ISI
+  before it) and practice lists stay out on purpose.
 - Fig. 3B needs >= 5 electrodes in the lobe (135/254 subjects occipital, 157/262 hippocampus); Fig. 3A needs >= 2
   sessions as well (99-246 subjects). Inherent to the measures unless the minimum changes.
 
@@ -209,7 +214,13 @@ in the proposal text. Every model or analysis choice and its run cost goes to th
 - **Frontal alpha power increase**: check evoked contribution and fine-region breakdown.
 
 ## Methods notes / deviations to report
-- Fig. 2D (2026-11-24): power vs latency at the same electrode is now r -0.06 to -0.17 (was ~0 with the half-max
+- Fig. 2D resolved 2026-12-01 as a held-out split (events sorted by power at the other half of the region's electrodes;
+  lag of large vs small average curves, as 2B): frontal -14, temporal -14, parietal -26 ms (q < .05), occipital -2,
+  limbic -7 n.s., hippocampus -32 (26 subjects, untested); the sort carries over (+0.30 to +0.60 d at the plotted half).
+  Per-event versions dropped (one noisy curve sets both measures; 24-38% of single-event maxima fall after 600 ms):
+  the event's peak within 0-800 ms vs its latency, r +0.01 to +0.04
+  (frontal, temporal, parietal, limbic q < .01); a peak within 0-600 ms gives -0.04 to -0.11, the window mean -0.06 to
+  -0.17: a window ending before the response cuts late responses. History: power vs latency at the same electrode was r -0.06 to -0.17 (was ~0 with the half-max
   peak). Part may be built in: the power window ends at 600 ms, so a later response loses power to the window, and
   one noisy curve sets both measures. Between electrode halves (noise ceiling) the link is -0.14 to 0.00. Check with
   a 0-1000 ms window before the paper.
@@ -221,23 +232,30 @@ in the proposal text. Every model or analysis choice and its run cost goes to th
   words, 50% by chance); a joint model (both at once) would separate them.
   2026-11-27: the recall model fits both at once (neither predicts recall). Caveats not in the proposal text:
   word features compete with the item random intercept (their SE is ~2x the brain terms'); the latency coefficient
-  is positive (later -> recalled) and may reflect a broader / sustained response rather than a delay; S4 shows
+  is positive (later -> recalled) and may reflect a broader / sustained response rather than a delay (4B needs
+  single-event latencies, which are pulled toward the template: 4A's curve lags are ~5x the single-event differences); S4 shows
   frontal ISI power higher before recalled words (+0.041, q = .001; ISI power is the offset tail, left out of the model).
   Recalled - not recalled contrast (DeHaan's adjusted SME; `recall_sme.png`, not in the proposal since 2026-11-30, the
   model carries it): event power +0.05 to +0.13 every region (q < .01; 60-80% of the unadjusted effect), latency
   +4.6 to +6.6 ms temporal, occipital, limbic (q < .03). Brain-only model (no word features) agrees to <= 0.004.
-- Fig. 2B/2C held-out splits (2026-11-25): one random half per region (seed 0); a second seed or swapping the halves
-  would show how stable the numbers are. 2B: the curve lag (frontal 95 ms) is larger than the difference of the plotted
+- Fig. 2B/2C held-out splits (2026-11-25; 50 random halves 2026-11-30, `held_out_seeds.csv`): the lags are stable,
+  significance in the small regions is not. 2B (seed 0 / median, 95% of seeds): occipital 27 / 29 (26-31), limbic 60 / 57
+  (51-64), temporal 71 / 70 (66-73), parietal 82 / 79 (74-84), frontal 91 / 94 (91-96) ms, q < .05 in every seed
+  (hippocampus, 26 subjects, untested). 2C: occipital 29 / 32 (27-37), temporal 26 / 30 (25-37), frontal 23 / 26 (19-32),
+  parietal 21 / 20 (12-29), limbic 27 / 22 (13-32), hippocampus 40 / 30 (17-47) ms, all positive in every seed, but
+  q < .05 in only 60% (limbic), 68% (hippocampus), 88% (parietal) of seeds; frontal, temporal, occipital 98-100%.
+  The proposal's "in every other region" holds for the lag, not for significance in limbic / hippocampus.
+  2B: the curve lag (frontal 95 ms) is larger than the difference of the plotted
   electrodes' mean per-event latency (220 vs 265 ms) because the late curve is also broader.
 - Our settings vs DeHaan 2026 ch. 3 (user 2026-11-24: keep ours, from the FC comparison project; give the reasons in
   the methods): 6 lobes (PI) vs 11 gyral regions; high gamma only (8 x 10 Hz Hilbert sub-bands, 70-150 Hz) vs 8
   Morlet 3-180 Hz; event 0-600 vs 0-1366 ms; ISI -700..-100 vs -700..-50 ms with a 400 ms mirror buffer; no serial
   position 1; power in Cohen's d units vs log power z-scored within session (his units: `sme_stats_logz.csv`, same
   pattern); 10-MAD event outliers vs invalid-list exclusion; pyFR included (one behavioural model per experiment).
-- Latency variance shares (Fig. 2A, components.csv, fit 2026-11-13) used events whose own half-max latency was also
-  defined (trials.csv then had both columns); the cross-correlation-only trials.csv keeps events with peak <= 0 too.
-  Refit latency (`--refit`, ~hours) before the paper.
-- Paper scripts (`plot_latency.py`, `plot_anticipation.py`, `plot_spectrum.py`, `plot_decoding.py`,
+- Latency simulation (`hg_latency` tag) checked `plot_latency.py`'s half-max figure, removed 2026-12-01: point it at
+  the cross-correlation latency (plot_timing / trials.csv) in the simulation round. `paper/sync_figures.sh` still lists
+  the removed latency figures (fig4b_latency_fine, figS5_latency_mixed).
+- Paper scripts (`plot_spectrum.py`, `plot_decoding.py`,
   `plot_reliability.py`, `plot_epoch_network.py`) still use all cached events and half-max latency; move them onto
   `event_mask` when the paper resumes.
 - Region-pair floor 100 subjects (MIN_SUBJECTS_PAIR, as riley-thesis).

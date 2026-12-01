@@ -295,17 +295,13 @@ def notch_filter(
         eeg : ptsa.data.TimeSeries
             EEG signal to be notch-filtered.
         sub : str
-            Subject code. Used to decide notch filter frequency: if a German (Freiburg) subject, filter at 50 Hz, else at 60 Hz.
+            Subject code. Sets the mains frequency: 50 Hz for German (Freiburg, 'FR') subjects, else 60 Hz.
         harmonics_up_to_hz : float or None
             None (default) notches ONLY the fundamental. A float
-            additionally notches every integer harmonic of the fundamental up to
-            that frequency, each with the same +/-2 Hz stopband.
-
-            Required for bands that reach the harmonics. bands.high_gamma
-            [70,150] contains the US 2nd harmonic (120 Hz) and both the German
-            2nd and 3rd (100, 150 Hz) -- and at Freiburg sites 100 Hz is the
-            band centre, so leaving this None there contaminates the result at
-            exactly the frequency of interest.
+            additionally notches every integer harmonic of the subject's own
+            fundamental up to that frequency, each with the same +/-2 Hz stopband
+            (US: 120 Hz inside high gamma; Freiburg: 100, 150 Hz). All analysed
+            subjects are US sites, so every subject has the same passband.
 
             Harmonics whose stopband would reach Nyquist are skipped.
 
@@ -314,7 +310,8 @@ def notch_filter(
             Notch-filtered EEG signal.
     '''
 
-    filter_freqs = [48., 52.] if 'FR' in sub else [58., 62.]
+    mains = 50. if 'FR' in sub else 60.
+    filter_freqs = [mains - 2., mains + 2.]
 
     from ptsa.data.filters import ButterworthFilter
     b_filter = ButterworthFilter(freq_range=filter_freqs, filt_type='stop', order=4)
@@ -322,14 +319,7 @@ def notch_filter(
 
     if harmonics_up_to_hz is not None:
         nyquist = float(eeg.samplerate) / 2.0
-        # Union of BOTH mains standards' harmonics for every subject: per-site
-        # notching would give sites different passbands (a site confound in
-        # group results); the union costs 15% of high_gamma for everyone instead.
-        harmonics = sorted({
-            f * k
-            for f in (50., 60.)
-            for k in range(2, int(harmonics_up_to_hz // f) + 1)
-        })
+        harmonics = [mains * k for k in range(2, int(harmonics_up_to_hz // mains) + 1)]
         for harmonic in harmonics:
             # A stopband reaching Nyquist cannot be fit; the rest are higher.
             if harmonic + 2. >= nyquist:
