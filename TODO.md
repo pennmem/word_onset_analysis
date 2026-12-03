@@ -44,8 +44,21 @@
 - Azarion et al. 2014: confirm it is the right citation for volumetric (depth) vs surface (grid/strip) labels.
 - Lenth_2025 (emmeans): cited as R package v1.10.3 (installed version); update the year/version if re-run.
 - Supplementary table (ADD): anatomical label -> 12-region mapping (region_to_burke_lobe.csv).
+- Regional differences (2026-12-03; review, then add to the paper's Discussion; verify each claim and contrast before citing):
+  - Murray et al. 2014 (Nat Neurosci; monkey single units, spontaneous activity): intrinsic timescales lengthen from sensory to association cortex -> carry-over largest in parietal / frontal (5C).
+  - Gao et al. 2020 (eLife; human iEEG, rest): the same timescale hierarchy in human cortex (5C).
+  - Honey et al. 2012 (Neuron; ECoG broadband power, story listening): higher areas accumulate information over longer windows (5C).
+  - Cohen et al. 2008 (NeuroImage; fMRI, reading / word on): dorsal parietal recruited when reading turns serial, word-length effects -> long - short parietal power (6A).
+  - Woolnough et al. 2021 (Nat Hum Behav; iEEG, reading / word on): lexical frequency effects in ventral occipitotemporal cortex -> rare words more power, later (6A); check the timing claim.
+  - Uncapher & Wagner 2009 (Neurobiol Learn Mem; fMRI, encoding): dorsal parietal positive, ventral parietal (angular / supramarginal) negative subsequent-memory effects -> why pooled parietal is noisy.
+  - Burke et al. 2014 (NeuroImage) and Kucewicz et al. 2019 (iEEG, free-recall encoding / word on): order of the average high-gamma response from visual to higher cortex (4A); check the exact ordering.
+  - Gelman & Stern 2006 (Am Stat): "significant vs not" is not a difference -> report one gradient test, not a ranking of regions.
 
 ## Proposal (variability of the word response): to confirm
+- Fig. 3B (large - small latency; occipital -0.2 ms n.s., frontal -16, parietal -23 ms): events are sorted by 0-600 ms power at the other half, so a late response that runs past 600 ms counts as "small"; regions with late, long tails (frontal, parietal) can show "large = earlier" from the window alone, occipital (peak ~150 ms) cannot. Check: sort on 0-800 / 0-1000 ms power. Temporal (-14 ms, q = .03 before the 2026-12-01 recompute) is now -8 n.s.
+- Fig. 4A after the 2026-12-01 recompute: frontal 23 -> 11 ms (n.s.), limbic 27 -> 12 (n.s.), hippocampus 40 -> 22 (q = .10); occipital 32, temporal 27, parietal 30 (q < .001). Frontal's 11 ms is below its 5-95% range over the 50 seeds of the old data (19-31 ms), so it is not the seed: the recompute changed it. Suspect: the per-electrode template behind the sort latency (single-event latencies r = 0.79 old vs new); the notch and positions 13-15 change power only slightly. 200 splits on the current data (2026-12-03): frontal 10 ms (95% of splits 2-17, positive in 99%, q < .05 in 15%), so the drop is the recompute, not the split.
+- Regions are lobes pooled over all their subregions; the 30-subject threshold only decides which subregions get their own panel (S2). Responsive electrodes per lobe: limbic = 62% parahippocampal, 22% insula, 14% amygdala; parietal = superior parietal 26%, supramarginal 19, inferior parietal 18, postcentral 17, angular 10, precuneus 6, posterior cingulate 4; frontal = precentral 29%, middle frontal 27, inferior frontal 20. Subregions with >= 30 responsive subjects: 15; >= 25 adds none; >= 20 adds superior frontal (21), postcentral (24), inferior parietal (22), angular (21). All electrodes (Fig. 1): every parietal subregion has >= 83 subjects.
+- Fig. 1C (shared moment per site): strongest in lateral / superior temporal and lateral frontal-central cortex, not in visual cortex. Before the paper: does it hold for depth (sEEG) contacts vs surface grids, and during the ISI (word-off) window? Surface temporal / frontal edges are where muscle activity reaches high gamma most; superior temporal is also auditory cortex (ambient sound). Responsive vs non-responsive medians are descriptive so far (no test).
 Status 2026-11-06. Memory analyses on hold (DeHaan 2026 thesis ch. 3 covers task structure in the SME);
 connectivity is Aim 4 since 2026-11-08 (paper's synchrony figures; variance split planned). These items are kept here, not
 in the proposal text. Every model or analysis choice and its run cost goes to the user before running.

@@ -33,8 +33,8 @@ electrodes pooled into six regions; events are words at every serial position bu
 \textbf{Measures.} Power is the event's power minus the session's mean ISI power, over the pooled SD (Cohen's $d$
 units), which puts electrodes, sessions and bands on one scale. An event's latency is the electrode's half-max latency
 plus the event's shift against the electrode's average curve, found by cross-correlation \citep{Woody_1967}, which
-needs no clear single-event peak. \textbf{Electrodes.} Where and how much sites respond (Fig.~\ref{fig:power},
-\ref{fig:stable}) uses all electrodes; what changes the response (Figs.~\ref{fig:timing}--\ref{fig:memory}) uses
+needs no clear single-event peak. \textbf{Electrodes.} Where and how much sites respond (Figs.~\ref{fig:sites}, \ref{fig:variance}A,
+\ref{fig:stable}) uses all electrodes; what changes the response (Figs.~\ref{fig:variance}B--\ref{fig:memory}) uses
 responsive electrodes (event $>$ ISI power, FDR within session): a factor can only change a response where there is
 one, and the selection, made over all events, is blind to every contrast. \textbf{Pooling.} Every baseline, split and
 z-score is within session, so sessions with different ISIs, word pools and experiments are each compared on their own
@@ -48,16 +48,23 @@ inference; FDR across regions.
 \section*{Aims}
 \textbf{Aim 1. What sets the size and timing of the response to an event?} If the response were a property of the site
 or the word, its variation across events would be noise; if it is a moment shared across a region, it is a signal.
-\emph{Preliminary:} on average occipital high gamma rises at word onset and alpha falls (Fig.~\ref{fig:power}A). Across
+\emph{Preliminary:} on average, occipital high gamma rises at word onset and alpha falls
+(Fig.~\ref{fig:sites}A), and few sites respond: 6\% of electrodes raise high gamma and 1\% lower it, a third of
+occipital electrodes but 2--4\% elsewhere (Fig.~\ref{fig:sites}B). Yet single events move together across a region's
+sites far beyond these: an electrode's response to each event correlates with that of the region's other leads at
+nearly every site, most in lateral temporal and frontal cortex, and as much at sites without an average response as
+at responsive ones (median $r$ 0.07--0.18 vs.\ 0.03--0.19 across regions; Fig.~\ref{fig:sites}C). Across
 events, most variance is unique to an electrode at that moment; which word is shown explains almost none ($\le$1\%), task
 structure little ($\le$3\%), and the largest structured part is the event's deviation shared by a region's electrodes
-(6--25\%; Fig.~\ref{fig:power}B). Stable differences between
+(6--25\%; Fig.~\ref{fig:variance}A). Stable differences between
 sites are large only in occipital high gamma, and there they replicate across sessions (Fig.~\ref{fig:stable}). Timing,
-unlike size, is partly a property of the site (26--43\% to subject, subregion and electrode; Fig.~\ref{fig:timing}A,
+unlike size, is partly a property of the site (26--43\% to subject, subregion and electrode; Fig.~\ref{fig:variance}B,
 Fig.~\ref{fig:subregion}), yet an event's delay is shared: events late at one half of a region's electrodes are late at
-the other (by 27--91 ms; Fig.~\ref{fig:timing}B), and a 29 ms occipital delay reappears, nearly in full, in every other
-region (21--40 ms; Fig.~\ref{fig:timing}C). Events that are larger across a region also come earlier in frontal, temporal and parietal cortex (14--26 ms; Fig.~\ref{fig:timing}D).
-\emph{Planned:} the same split for power during the ISI.
+the other (by 30--98 ms; Fig.~\ref{fig:timing}A), and a 32 ms occipital delay reappears, nearly in full, in temporal and
+parietal cortex (27--30 ms; Fig.~\ref{fig:regions}A). Events that are larger across a region also come earlier in
+frontal and parietal cortex (16--23 ms; Fig.~\ref{fig:timing}B). \emph{Planned:} the same split for power during the
+ISI; whether an event's response is shared between regions, and more so between regions close in timing
+(Fig.~\ref{fig:regions}B).
 
 \textbf{Aim 2. Is the shared moment a state that persists?} A state should depend on what came before it.
 \emph{Preliminary:} after a short ISI, occipital high gamma is still raised before the next word (Fig.~\ref{fig:wait}A),
@@ -66,14 +73,14 @@ but aligned to the previous word's offset, all ISIs fall on one decay that ends 
 is larger but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. Each
 event's high-gamma response carries over to the next beyond a slow drift (more than to the event two back), whatever
 the ISI (Fig.~\ref{fig:wait}C). The two bands' shared components are each reliable yet barely related: two states, not
-one. \emph{Planned:} whether ISI power, once the offset tail is removed, predicts the next response; whether the shared
-component is shared across regions.
+one. \emph{Planned:} whether ISI power, once the offset tail is removed, predicts the next response.
 
 \textbf{Aim 3. Does the moment matter for memory?} If the moment sets the response, it may also set what is remembered,
-beyond the word itself. \emph{Preliminary:} the word shapes the response: rare words evoke more high-gamma power in most regions and a
-response 7--29 ms later, long words a 19--22 ms later frontal and temporal response and more occipital and parietal power (Fig.~\ref{fig:memory}A;
+beyond the word itself. \emph{Preliminary:} the word shapes the response: rare words evoke more high-gamma power in every region but the
+hippocampus and a response 11--19 ms later, long words a 13--25 ms later frontal, temporal and hippocampal response
+and more frontal, parietal and occipital power (Fig.~\ref{fig:memory}A;
 Table~\ref{tab:splits}). Yet recall follows the response, not the word: with every factor fitted at once, a larger and a
-later response predict recall in every region (power +0.07 to +0.16 log-odds per SD, raising recall from 26\% to up to
+later response predict recall in every region (power +0.07 to +0.17 log-odds per SD, raising recall from 26\% to up to
 29\%), the previous event's response adds a little, and the ISI's length and the word's length and frequency add nothing
 (Fig.~\ref{fig:memory}B). Power during the ISI is left out, as it is the previous event's tail (Fig.~\ref{fig:offset}).
 
@@ -85,18 +92,31 @@ from the previous event, and which, unlike the word, predicts whether the word i
 
 \begin{figure}[!h]\centering
 \panel{A}{}\includegraphics[width=0.7\linewidth]{img/figS1_power_subjects.png}\par\medskip
-\panel{B}{}\includegraphics[width=0.8\linewidth]{img/variance_components_power.png}
-\caption{\textbf{Which word is shown and where it falls in the task barely shape the response to it: most of the response is unique to an electrode at that moment, and its largest structured part is a moment shared by a region's electrodes.} (A) Power change at word onset; dots: subjects. (B) Variance components of the response to each event, one mixed model per region (5 random electrodes per subject and region; numbers: subjects/electrodes).}
-\label{fig:power}
+\panel{B}{}\includegraphics[width=0.85\linewidth]{img/site_power.png}\par\medskip
+\panel{C}{}\includegraphics[width=0.85\linewidth]{img/site_shared.png}
+\caption{\textbf{Few sites respond to a word on average, but single events move together across sites far beyond them.} (A) Power change at word onset; dots: subjects. (B) Each electrode's high-gamma power change (event vs.\ ISI, mean over sessions). (C) Each electrode's correlation across events with the mean of its region's electrodes on other leads (high-gamma power; serial-position and list means removed within session; mean over sessions). B, C: largest values on top.}
+\label{fig:sites}
 \end{figure}
 
 \begin{figure}[!h]\centering
-\panel{A}{}\includegraphics[width=0.5\linewidth]{img/variance_components_latency.png}\par\medskip
-\panel{B}{}\includegraphics[width=\linewidth]{img/fig2b_latency_range.png}\par\medskip
-\begin{minipage}[b]{0.56\linewidth}\centering\panel{C}{}\includegraphics[width=\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
-\begin{minipage}[b]{0.4\linewidth}\centering\panel{D}{}\includegraphics[width=0.85\linewidth]{img/fig4d_amp_latency.png}\end{minipage}
-\caption{\textbf{Unlike its size, the timing of the response is partly a property of the site, yet an event's delay is shared within and across regions.} (A) Variance components of latency, as Fig.~\ref{fig:power}B. (B) High-gamma power for events with early vs.\ late latency at the other half of the region's electrodes (session median split; legend: the plotted electrodes' mean latency). (C) Lag of each region's late- behind its early-event curve, events split by one half of the occipital electrodes (occipital: the other half, lines). (D) Lag of large- behind small-event curves, events split by their power at the other half of the region's electrodes (session median split). Mean $\pm$ SEM across subjects.}
+\panel{A}{}\includegraphics[width=0.8\linewidth]{img/variance_components_power.png}\par\medskip
+\panel{B}{}\includegraphics[width=0.5\linewidth]{img/variance_components_latency.png}
+\caption{\textbf{Which word is shown and where it falls in the task barely shape the response to it: most of the response is unique to an electrode at that moment, its largest structured part is a moment shared by a region's electrodes, and only its timing is partly a property of the site.} Variance components of the response to each event, one mixed model per region (5 random electrodes per subject and region; numbers: subjects/electrodes): (A) power, (B) latency.}
+\label{fig:variance}
+\end{figure}
+
+\begin{figure}[!h]\centering
+\panel{A}{}\includegraphics[width=\linewidth]{img/fig2b_latency_range.png}\par\medskip
+\panel{B}{}\includegraphics[width=0.35\linewidth]{img/fig4d_amp_latency.png}
+\caption{\textbf{An event's delay is shared by a region's electrodes, and larger events come earlier.} (A) High-gamma power for events with early vs.\ late latency at the other half of the region's electrodes (session median split; legend: the plotted electrodes' mean latency). (B) Lag of large- behind small-event curves, events split by their power at the other half of the region's electrodes (session median split). Mean $\pm$ SEM across subjects.}
 \label{fig:timing}
+\end{figure}
+
+\begin{figure}[!h]\centering
+\begin{minipage}[b]{0.56\linewidth}\centering\panel{A}{}\includegraphics[width=\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
+\begin{minipage}[b]{0.4\linewidth}\centering\panel{B}{planned}\planned\end{minipage}
+\caption{\textbf{An occipital delay reappears in temporal and parietal cortex.} (A) Lag of each region's late- behind its early-event curve, events split by one half of the occipital electrodes (occipital: the other half, lines); mean $\pm$ SEM across subjects. (B) Coupling of single-event high-gamma responses between regions (task terms removed) against the regions' difference in latency.}
+\label{fig:regions}
 \end{figure}
 
 \begin{figure}[!h]\centering
@@ -110,7 +130,7 @@ from the previous event, and which, unlike the word, predicts whether the word i
 \begin{figure}[!h]\centering
 \panel{A}{}\includegraphics[width=\linewidth]{img/fig4a_word_contrasts.png}\par\medskip
 \panel{B}{}\includegraphics[width=\linewidth]{img/fig4b_recall_model.png}
-\caption{\textbf{Word characteristics change the response, but do not contribute to recall prediction.} (A) Event high-gamma power and latency (lag of the average curves, as Fig.~\ref{fig:timing}B), long $-$ short and rare $-$ frequent words \citep[session median splits, SUBTLEX-US;][Table~\ref{tab:splits}]{Brysbaert_2009}; mean $\pm$ SEM across subjects. (B) Logistic mixed model of recall per region, all predictors at once (z-scored within session), with task terms and word identity held fixed \citep{DeHaan_2026}; estimate $\pm$ SE, Wald test.}
+\caption{\textbf{Word characteristics change the response, but do not contribute to recall prediction.} (A) Event high-gamma power and latency (lag of the average curves, as Fig.~\ref{fig:timing}A), long $-$ short and rare $-$ frequent words \citep[session median splits, SUBTLEX-US;][Table~\ref{tab:splits}]{Brysbaert_2009}; mean $\pm$ SEM across subjects. (B) Logistic mixed model of recall per region, all predictors at once (z-scored within session), with task terms and word identity held fixed \citep{DeHaan_2026}; estimate $\pm$ SE, Wald test.}
 \label{fig:memory}
 \end{figure}
 

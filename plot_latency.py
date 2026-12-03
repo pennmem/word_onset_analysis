@@ -14,14 +14,17 @@ from scipy.ndimage import uniform_filter1d
 from scipy.stats import ttest_ind
 from statsmodels.stats.multitest import multipletests
 
-PEAK_WIN_MS = (0, 800)
+import fc_comparison_functions as fc
+
+PEAK_WIN_MS = fc.PREPOST_SPEC["word_on"]["post_win"]   # the word-on window of every power measure (0-600 ms)
 SMOOTH_MS = 30
 
 
-def responsive(p: dict) -> np.ndarray:
-    """(C,) word on > word off per-trial power: one-sided Welch t, BH-FDR within session, q < .05."""
+def responsive(p: dict, alternative: str = "greater") -> np.ndarray:
+    """(C,) word on > word off per-trial power ("less": word on < word off): one-sided Welch t, BH-FDR within
+    session, q < .05."""
     pow_off, pow_on = np.asarray(p["trial_pow_lo"], float), np.asarray(p["trial_pow_hi"], float)
-    _, pvals = ttest_ind(pow_on, pow_off, axis=0, equal_var=False, alternative="greater", nan_policy="omit")
+    _, pvals = ttest_ind(pow_on, pow_off, axis=0, equal_var=False, alternative=alternative, nan_policy="omit")
     finite = np.isfinite(pvals)
     resp = np.zeros(len(pvals), bool)
     if finite.any():

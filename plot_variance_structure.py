@@ -10,7 +10,8 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      position, list, subject, subject:word, session, subject:serial position, list:serial position, list in
      session, session:serial position), plus region, electrode, electrode in session and the event shared by a
      lobe's electrodes; residual: electrode and event. Every electrode (--max-electrodes M: at most M random
-     electrodes per subject and lobe, seed 0; refit: --refit). Stacked shares per lobe, power and latency apart.
+     electrodes per subject and lobe, seed 0; refit: --refit). Stacked shares per lobe, power and latency apart;
+     shaded: 95% CI of each border (delta method).
   2. Alpha vs high gamma: per subject r across electrodes of Cohen's d and of |Cohen's d|; per lobe, subjects' mean
      Fisher z vs 0, BH-FDR over lobes. Prevalence: paired t (event vs ISI) over events per electrode, BH-FDR 0.05.
      Noise ceilings (Aims 1-2): per subject x lobe (>= 2 electrodes), serial-position and list means out within
@@ -56,7 +57,7 @@ from tqdm.auto import tqdm
 import fc_comparison_functions as fc
 import project_paths
 from compute import _blank_before, power_dir
-from plot_latency import half_max, response, responsive
+from plot_latency import PEAK_WIN_MS, half_max, response, responsive
 
 BEH = "word_on"
 OUTLIER_MAD = 10
@@ -143,7 +144,7 @@ def lag_r(v: np.ndarray, sp: np.ndarray, lst: np.ndarray, lag: int, cur: np.ndar
 def xcorr_latency(x: np.ndarray, t: np.ndarray, max_lag_ms: float = 200,
                   tmp: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """(latency, best r) per event by cross-correlation (Woody 1967): the electrode's average curve (template, zero
-    before word onset) slid over each event's curve within 0-800 ms; latency = template half-max latency + the lag
+    before word onset) slid over each event's curve within PEAK_WIN_MS (the word-on window); latency = template half-max latency + the lag
     of the best Pearson r (all events kept; best r saved for cutoff checks); NaN where the template has no half-max.
     `tmp`: another template (electrode_templates: the electrode's average over its sessions; or the other
     condition's average when x holds condition averages)."""
@@ -152,7 +153,7 @@ def xcorr_latency(x: np.ndarray, t: np.ndarray, max_lag_ms: float = 200,
     if not np.isfinite(template_latency):
         return np.full(len(x), np.nan), np.full(len(x), np.nan)
     step = t[1] - t[0]; max_lag = int(round(max_lag_ms / step))
-    window = np.flatnonzero((t >= 0) & (t < 800))
+    window = np.flatnonzero((t >= PEAK_WIN_MS[0]) & (t < PEAK_WIN_MS[1]))
     padded = np.r_[np.zeros(max_lag), tmp, np.zeros(max_lag)]
     shifted = np.stack([padded[max_lag + window - lag] for lag in range(-max_lag, max_lag + 1)], 1)
     shifted = (shifted - shifted.mean(0)) / (shifted.std(0) + 1e-12)
@@ -478,6 +479,8 @@ def main() -> None:
     el_sess = pd.read_csv(join(tdir, "electrode_sessions.csv"))
     comps = pd.read_csv(join(tdir, "components.csv"))
     comps["share"] = comps["var"] / comps.groupby(["lobe", "band"])["var"].transform("sum")
+    cov_csv = join(tdir, "components_cov.csv")   # share covariances (fits before 2026-12: none, no CI bands)
+    cov = pd.read_csv(cov_csv) if os.path.exists(cov_csv) else pd.DataFrame(columns=["term", "term2", "cov", "lobe", "band"])
     lobes = [lb for lb in fc.LOBES if lb in set(comps["lobe"])]
 
     # 1. variance components
@@ -486,7 +489,7 @@ def main() -> None:
         axes = axes[0]
         for ax, (b, lab) in zip(axes, [(b, BANDS[b]) for b in bands]):
             shares = comps[comps["band"] == b].pivot(index="lobe", columns="term", values="share").reindex(lobes).fillna(0)
-            left = np.zeros(len(shares))
+            left, below, borders = np.zeros(len(shares)), [], []
             for group, (terms, col) in GROUPS.items():
                 width = shares.reindex(columns=terms, fill_value=0).sum(1).to_numpy()
                 ax.barh(range(len(shares)), width, left=left, color=col, height=0.75, edgecolor="w", lw=1.5, label=group)
@@ -494,7 +497,15 @@ def main() -> None:
                     if seg_width >= 0.1:   # the label fits the segment at the printed size
                         ax.text(seg_left + seg_width / 2, y, f"{seg_width:.0%}", ha="center", va="center", fontsize=11,
                                 color="k" if col in ("#f2c12e", "#d9d9d9") else "w")
-                left += width
+                left += width; below += terms
+                if group != list(GROUPS)[-1]:
+                    borders.append((left.copy(), list(below)))
+            for border, terms in borders:   # 95% CI of each border (a cumulative share): sum of its terms' covariances
+                for y, lobe in enumerate(shares.index):
+                    c = cov[(cov["band"] == b) & (cov["lobe"] == lobe) & cov["term"].isin(terms) & cov["term2"].isin(terms)]
+                    half = 1.96 * np.sqrt(max(c["cov"].sum(), 0))
+                    lo, hi = max(border[y] - half, 0), min(border[y] + half, 1)
+                    ax.barh(y, hi - lo, left=lo, height=0.75, color="k", alpha=0.25, lw=0)
             sizes = comps[comps["band"] == b].groupby("lobe")[["nsub", "nel"]].first().reindex(shares.index)
             for y, row in enumerate(sizes.itertuples()):
                 ax.text(1.01, y, f"{row.nsub}/{row.nel}", va="center", fontsize=9, color="0.35")

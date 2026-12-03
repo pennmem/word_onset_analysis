@@ -30,17 +30,19 @@ SWEEP_TAGS = [t for tags in SWEEPS.values() for t in tags]   # recovery sweeps: 
 PLOTS = {"plot_boxplots": "", "plot_spectrum": "burke_roi_power", "plot_epoch_network": "burke_roi_synchrony",
          "plot_decoding": "decoding", "plot_reliability": "reliability"}
 # proposal/img name -> figure (proposal order)
-PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",                    # 1A
-            "variance_components_power": "variance_structure/variance_components_power.png",  # 1B
-            "variance_components_latency": "variance_structure/variance_components_latency.png",  # 2A
-            "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # 2B
-            "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 2C
-            "fig4d_amp_latency": "timing/power_latency.png",                                 # 2D
-            "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 3A
-            "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 3B
-            "carryover": "variance_structure/carryover.png",                                 # 3C
-            "fig4a_word_contrasts": "timing/word_contrasts.png",                             # 4A
-            "fig4b_recall_model": "recall/recall_model.png",                                 # 4B
+PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",                  # 1A
+            "site_power": "study/site_power.png",                                            # 1B
+            "shared_waveforms": "timing/shared_waveforms.png",                               # 1C
+            "variance_components_power": "variance_structure/variance_components_power.png",  # 2A
+            "variance_components_latency": "variance_structure/variance_components_latency.png",  # 2B
+            "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # 3A
+            "fig4d_amp_latency": "timing/power_latency.png",                                 # 3B
+            "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 3C
+            "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 4A
+            "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 4B
+            "carryover": "variance_structure/carryover.png",                                 # 4C
+            "fig4a_word_contrasts": "timing/word_contrasts.png",                             # 5A
+            "fig4b_recall_model": "recall/recall_model.png",                                 # 5B
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
             "alpha_hg_across_electrodes": "variance_structure/alpha_hg_across_electrodes.png",  # S1B
             "figS2_subregion_waveforms": "timing/subregion_waveforms.png",                   # S2
@@ -82,12 +84,17 @@ rule compute:
     shell: f"{PY} compute.py {{params.sim}} --workers {{threads}}"
 
 # ── proposal figures ────────────────────────────────────────────────────────
+rule sites:          # 1B (electrode table cached in figures/study; --refresh after a recompute)
+    input: COMPUTED
+    output: touch(f"{DONE}/real/sites")
+    shell: f"{PY} plot_study_figure.py --refresh --out-dir {FIG}/study"
+
 rule power:          # 1A
     input: COMPUTED
     output: touch(f"{DONE}/real/power")
     shell: f"{PY} plot_boxplots.py --measure power --out-dir {FIG}"
 
-rule variance:       # 1B, 2A, 3C, S1B; noise ceilings (R variance fits run once, --refit to redo)
+rule variance:       # 2A-B, 4C, S1B; noise ceilings (R variance fits run once, --refit to redo)
     input: COMPUTED
     output: touch(f"{DONE}/real/variance")
     threads: workflow.cores
@@ -99,12 +106,12 @@ rule single_subject: # check, not in the proposal (needs the group fit)
     threads: workflow.cores
     shell: f"{PY} plot_variance_structure.py --single --max-electrodes 100000 --cores {{threads}} --out-dir {FIG}/single_subject"
 
-rule timing:         # 2B-D, 3A-B, S2-S3 (2D reads the variance tables)
-    input: rules.variance.output
+rule timing:         # 1C, 3A-C, 4A-B, 5A, S2-S3
+    input: COMPUTED
     output: touch(f"{DONE}/real/timing")
     shell: f"{PY} plot_timing.py --out-dir {FIG}/timing"
 
-rule recall:         # 4 (R behavioural model once)
+rule recall:         # 5B (R behavioural model once)
     input: COMPUTED
     output: touch(f"{DONE}/real/recall")
     threads: workflow.cores
@@ -116,7 +123,8 @@ rule variability:    # S1A
     shell: f"{PY} plot_variability.py --out-dir {FIG}/variability"
 
 rule proposal:       # copy the figures, recompile (full run only: the smokescreen leaves proposal/ alone)
-    input: rules.power.output, rules.timing.output, rules.recall.output, rules.variability.output
+    input: rules.sites.output, rules.power.output, rules.variance.output, rules.timing.output, rules.recall.output,
+           rules.variability.output
     output: touch(f"{DONE}/proposal")
     run:
         if not SMOKE:

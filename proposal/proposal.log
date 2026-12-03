@@ -306,27 +306,37 @@ LaTeX Font Info:    External font `cmex10' loaded for size
 ]
 File: img/figS1_power_subjects.png Graphic file (type bmp)
 <img/figS1_power_subjects.png>
-File: img/variance_components_power.png Graphic file (type bmp)
-<img/variance_components_power.png>
+File: img/site_power.png Graphic file (type bmp)
+<img/site_power.png>
+File: img/site_shared.png Graphic file (type bmp)
+<img/site_shared.png>
+
+
+LaTeX Warning: Float too large for page by 37.70534pt on input line 99.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
+File: img/variance_components_power.png Graphic file (type bmp)
+<img/variance_components_power.png>
 File: img/variance_components_latency.png Graphic file (type bmp)
 <img/variance_components_latency.png>
+
+LaTeX Warning: `!h' float specifier changed to `!ht'.
+
 File: img/fig2b_latency_range.png Graphic file (type bmp)
 <img/fig2b_latency_range.png>
-File: img/fig2c_propagation_shift.png Graphic file (type bmp)
-<img/fig2c_propagation_shift.png>
 File: img/fig4d_amp_latency.png Graphic file (type bmp)
 <img/fig4d_amp_latency.png>
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <7> on input line 98.
+(Font)              <7> on input line 111.
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <5> on input line 98.
+(Font)              <5> on input line 111.
 
-LaTeX Warning: Float too large for page by 35.38837pt on input line 100.
+LaTeX Warning: `!h' float specifier changed to `!ht'.
 
+File: img/fig2c_propagation_shift.png Graphic file (type bmp)
+<img/fig2c_propagation_shift.png>
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
@@ -346,7 +356,7 @@ File: img/fig4b_recall_model.png Graphic file (type bmp)
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[2] [3] [4] [5] [6]
+[2] [3] [4] [5] [6] [7] [8]
 File: img/electrode_reliability.png Graphic file (type bmp)
 <img/electrode_reliability.png>
 File: img/alpha_hg_across_electrodes.png Graphic file (type bmp)
@@ -365,12 +375,12 @@ File: img/figS3_offset_alignment.png Graphic file (type bmp)
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[7
+[9
 
-] [8] [9] (proposal.bbl) [10
+] [10] [11] (proposal.bbl) [12
 
 ] (proposal.aux)
 Package rerunfilecheck Info: File `proposal.out' has not changed.
 (rerunfilecheck)             Checksum: D41D8CD98F00B204E9800998ECF8427E;0.
  )
-Output written on proposal.xdv (10 pages, 145364 bytes).
+Output written on proposal.xdv (12 pages, 159192 bytes).
