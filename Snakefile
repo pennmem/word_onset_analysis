@@ -30,23 +30,21 @@ SWEEP_TAGS = [t for tags in SWEEPS.values() for t in tags]   # recovery sweeps: 
 PLOTS = {"plot_boxplots": "", "plot_spectrum": "burke_roi_power", "plot_epoch_network": "burke_roi_synchrony",
          "plot_decoding": "decoding", "plot_reliability": "reliability"}
 # proposal/img name -> figure (proposal order)
-PROPOSAL = {"figS1_power_subjects": "burke_roi_power/roi_power_word_on.png",                  # 1A
-            "site_power": "study/site_power.png",                                            # 1B
-            "shared_waveforms": "timing/shared_waveforms.png",                               # 1C
-            "variance_components_power": "variance_structure/variance_components_power.png",  # 2A
-            "variance_components_latency": "variance_structure/variance_components_latency.png",  # 2B
-            "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # 3A
-            "fig4d_amp_latency": "timing/power_latency.png",                                 # 3B
-            "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 3C
+PROPOSAL = {"regions_power_latency": "timing/regions_power_latency.png",                      # 1A-B
+            "site_power": "study/site_power.png",                                            # 1C
+            "variance_components": "variance_structure/variance_components.png",                # 2A-B
+            "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # S3
+            "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 3A
+            "connectivity_latency": "timing/connectivity_latency.png",                       # 3B
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 4A
             "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 4B
             "carryover": "variance_structure/carryover.png",                                 # 4C
-            "fig4a_word_contrasts": "timing/word_contrasts.png",                             # 5A
-            "fig4b_recall_model": "recall/recall_model.png",                                 # 5B
+            "fig4a_word_contrasts": "timing/word_contrasts.png",                             # S5
+            "fig4b_recall_model": "recall/recall_model.png",                                 # 5
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
             "alpha_hg_across_electrodes": "variance_structure/alpha_hg_across_electrodes.png",  # S1B
             "figS2_subregion_waveforms": "timing/subregion_waveforms.png",                   # S2
-            "figS3_offset_alignment": "timing/offset_alignment.png"}                         # S3
+            "figS3_offset_alignment": "timing/offset_alignment.png"}                         # S4
 
 
 def sim(w): return "" if w.sim == "real" else f"--simulation-tag {w.sim}"   # sims -> <scratch>/sim/<tag>
@@ -84,12 +82,12 @@ rule compute:
     shell: f"{PY} compute.py {{params.sim}} --workers {{threads}}"
 
 # ── proposal figures ────────────────────────────────────────────────────────
-rule sites:          # 1B (electrode table cached in figures/study; --refresh after a recompute)
+rule sites:          # 1C (electrode table cached in figures/study; --refresh after a recompute)
     input: COMPUTED
     output: touch(f"{DONE}/real/sites")
     shell: f"{PY} plot_study_figure.py --refresh --out-dir {FIG}/study"
 
-rule power:          # 1A
+rule power:          # table for 1A (drawn by plot_timing)
     input: COMPUTED
     output: touch(f"{DONE}/real/power")
     shell: f"{PY} plot_boxplots.py --measure power --out-dir {FIG}"
@@ -106,12 +104,12 @@ rule single_subject: # check, not in the proposal (needs the group fit)
     threads: workflow.cores
     shell: f"{PY} plot_variance_structure.py --single --max-electrodes 100000 --cores {{threads}} --out-dir {FIG}/single_subject"
 
-rule timing:         # 1C, 3A-C, 4A-B, 5A, S2-S3
-    input: COMPUTED
+rule timing:         # 1A-B, 3A-B, 4A-B, S2-S5 (1A reads plot_boxplots' table)
+    input: rules.power.output
     output: touch(f"{DONE}/real/timing")
     shell: f"{PY} plot_timing.py --out-dir {FIG}/timing"
 
-rule recall:         # 5B (R behavioural model once)
+rule recall:         # 5 (R behavioural model once)
     input: COMPUTED
     output: touch(f"{DONE}/real/recall")
     threads: workflow.cores

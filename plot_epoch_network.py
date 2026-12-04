@@ -12,7 +12,10 @@ network-wide change), as a ROI x epoch t map, Holm.
 -> figures/burke_roi_synchrony/roi_synchrony_epochs_word_on_alpha.png (windows in two rows),
    roi_synchrony_epochs_word_on_relative.png (relative hubs)
 
-    python plot_epoch_network.py [--simulation-tag TAG]
+Proposal Fig. 3C (--timing only): high-gamma AEC-c change per region pair and epoch inside the word-on window,
+rows ordered by the epoch of the pair's largest change -> figures/burke_roi_synchrony/sync_timing.png.
+
+    python plot_epoch_network.py [--simulation-tag TAG] [--timing]
 """
 from __future__ import annotations
 
@@ -111,9 +114,38 @@ def relative_figure(rel: dict, stem: str) -> None:
     print(f"[saved] {stem}.png")
 
 
+def timing_figure(save_root: str, lobe_of: dict, n_sessions, stem: str) -> None:
+    """Fig. 3C: per region pair (>= MIN_SUBJECTS_PAIR subjects) and 200 ms epoch ending within the word-on window, the
+    high-gamma AEC-c change (epoch - word off) across subjects: t map, BH over pairs x epochs (q < .05 outlined), rows
+    ordered by the epoch of the pair's largest t."""
+    import matplotlib.pyplot as plt
+    from plot_spectrum import outline
+    etbl, _ = epoch_table(save_root, "high_gamma", "aec_c", lobe_of, n_sessions)
+    starts = [s for s, e in fc.EPOCHS if e <= fc.PREPOST_SPEC[BEH]["post_win"][1]]
+    stats = fc.bin_stats(etbl[etbl["epoch_ms"].isin(starts)], "epoch_ms", "sync_diff", min_subjects=fc.MIN_SUBJECTS_PAIR)
+    stats.to_csv(fc.table_path(f"{stem}.csv"), index=False)
+    t, q = (stats.pivot(index="roi", columns="epoch_ms", values=c).dropna(how="all") for c in ("t", "q"))
+    order = t.assign(peak=t.idxmax(axis=1), top=t.max(axis=1)).sort_values(["peak", "top"], ascending=[True, False]).index
+    t, q = t.loc[order], q.loc[order]
+    v = float(np.nanmax(np.abs(t.to_numpy())))
+    fig, ax = plt.subplots(figsize=(4.2, 0.22 * len(t) + 1.2), layout="constrained")
+    im = ax.imshow(t.to_numpy(float), cmap="RdBu_r", vmin=-v, vmax=v, aspect="auto")
+    outline(ax, (q < 0.05).to_numpy())
+    ax.set_xticks(range(len(starts)), [f"{s:.0f}-{s + 200:.0f}" for s in starts])
+    ax.set_yticks(range(len(t)), [" – ".join(fc.pretty_roi(r) for r in pair.split("|")) for pair in t.index])
+    ax.set_xlabel("Epoch (ms from word onset)")
+    fig.colorbar(im, ax=ax, shrink=0.5).set_label("t, AEC-c change (word on − word off)")
+    fig.savefig(f"{stem}.png", dpi=300); plt.close(fig)
+    print(f"[sync timing] {len(t)} region pairs, {int((q < 0.05).any(axis=1).sum())} with a q < .05 epoch -> {stem}.png")
+
+
 def main() -> None:
-    args, save_root = fc.plot_args(__doc__, join("figures", "burke_roi_synchrony"))
+    args, save_root = fc.plot_args(__doc__, join("figures", "burke_roi_synchrony"),
+                                   **{"--timing": dict(action="store_true", help="only the proposal's Fig. 3C")})
     lobe_of = fc.load_burke_maps()
+    if args.timing:
+        os.makedirs(args.out_dir, exist_ok=True)
+        return timing_figure(save_root, lobe_of, args.n_sessions, join(args.out_dir, "sync_timing"))
     con = fc.contrast(BEH)
     os.makedirs(args.out_dir, exist_ok=True)
     stem = f"roi_synchrony_epochs_{BEH}_{{band}}_{{metric}}"

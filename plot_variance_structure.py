@@ -10,10 +10,11 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      position, list, subject, subject:word, session, subject:serial position, list:serial position, list in
      session, session:serial position), plus region, electrode, electrode in session and the event shared by a
      lobe's electrodes; residual: electrode and event. Every electrode (--max-electrodes M: at most M random
-     electrodes per subject and lobe, seed 0; refit: --refit). Stacked shares per lobe, power and latency apart;
+     electrodes per subject and lobe, seed 0; refit: --refit). Stacked shares per lobe, high-gamma power (A) and latency (B)
+     in one figure with one legend (alpha is fitted, not drawn);
      shaded: 95% CI of each border (delta method).
   2. Alpha vs high gamma: per subject r across electrodes of Cohen's d and of |Cohen's d|; per lobe, subjects' mean
-     Fisher z vs 0, BH-FDR over lobes. Prevalence: paired t (event vs ISI) over events per electrode, BH-FDR 0.05.
+     Fisher z vs 0, BH-FDR over lobes. Prevalence: paired t (Δ word) over events per electrode, BH-FDR 0.05.
      Noise ceilings (Aims 1-2): per subject x lobe (>= 2 electrodes), serial-position and list means out within
      electrode-session, electrodes split into random halves, event means per half; reliability = r between halves,
      cross r = mean r of one measure in a half with the other in the other half, corrected r = mean cross r /
@@ -286,18 +287,18 @@ def recall_model_table(tdir: str) -> None:
 
 
 def recall_model_figure(tdir: str, out_dir: str) -> None:
-    """6. Fig. 4: (A, word_contrasts.png) the word's effect on the response (long - short, rare - frequent; from
-    recall_sme_figure), (B, recall_model.png) log-odds of recall per SD of each predictor in the full model, per region (estimate +/- SE); Wald z, BH-FDR
-    over regions."""
+    """6. Fig. 5 (recall_model.png): log-odds of recall per SD of each predictor of the brain model (word identity and task
+    held fixed by the item and task terms), per region (estimate +/- SE); Wald z, BH-FDR over regions. The word model
+    (+ word length and frequency) is a supplement check, in recall_model_stats.csv."""
     fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
     fixed["p"] = 2 * tdist.sf(np.abs(fixed["est"] / fixed["se"]), np.inf)
     fixed["q"] = fixed.groupby(["model", "term"])["p"].transform(lambda p: multipletests(p, method="fdr_bh")[1])
     fixed = fixed.assign(roi="B-" + fixed["lobe"], mean=fixed["est"], sem=fixed["se"])
     fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
-    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")   # 4B: the recall model (4A: plot_timing.py)
-    fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "word") & (fixed["term"] == k)]
-                          for k in RECALL_MODELS["word"]}, "Log-odds of recall per SD")
+    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")
+    fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "brain") & (fixed["term"] == k)]
+                          for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
     ax.legend(frameon=False, ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
     fc.legible(fig, 6.5)
     fig.savefig(join(out_dir, "recall_model.png"), dpi=200); plt.close(fig)
@@ -484,7 +485,7 @@ def main() -> None:
     lobes = [lb for lb in fc.LOBES if lb in set(comps["lobe"])]
 
     # 1. variance components
-    for name, bands in (("variance_components_power", ["alpha", "high_gamma"]), ("variance_components_latency", ["latency"])):
+    for name, bands in (("variance_components", ["high_gamma", "latency"]),):
         fig, axes = plt.subplots(1, len(bands), figsize=(6.5 * len(bands), 4.6), sharey=True, squeeze=False)
         axes = axes[0]
         for ax, (b, lab) in zip(axes, [(b, BANDS[b]) for b in bands]):
@@ -516,7 +517,10 @@ def main() -> None:
         axes[0].invert_yaxis()   # shared y: once for all panels
         handles, labels = axes[0].get_legend_handles_labels()
         fig.legend(handles, labels, frameon=False, fontsize=12, ncol=3 if len(bands) > 1 else 2, loc="upper center", bbox_to_anchor=(0.5, 1.08))
-        fc.legible(fig, 6.5 * (0.8 if len(bands) > 1 else 0.5))   # printed width in the proposal (in)
+        fc.legible(fig, 6.5)   # printed width in the proposal (in)
+        for k, ax in enumerate(axes):   # panel letters as the proposal's \panel: bold Computer Modern, \Large at 11 pt (after legible)
+            ax.text(-0.12, 1.02, "AB"[k], transform=ax.transAxes, fontsize=14.4 * fig.get_figwidth() / 6.5, family="cmb10",
+                    ha="right", va="bottom")
         fig.tight_layout(rect=(0, 0, 1, 0.84)); fig.savefig(join(args.out_dir, f"{name}.png"), dpi=200, bbox_inches="tight"); plt.close(fig)
 
     # 2. alpha vs high gamma

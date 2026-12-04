@@ -81,7 +81,7 @@ def main() -> None:
             fc.write_roi_csvs(fig_dir, stem.format(band=band), sub_roi, el, stats)
         for bars in (False, True):
             fc.band_contrast_figure(fig_dir, stem, "cohens_d", f"Power, Cohen's d {delta_label}", bars=bars,
-                                    print_width=None if bars else 6.5 * 0.7)   # proposal Fig. 1A
+                                    print_width=None if bars else 6.5 * 0.7)   # paper; the proposal's 1A (plot_timing) reads the high-gamma table
     if "synchrony" in args.measure:
         fig_dir, stem = join(args.out_dir, "burke_roi_synchrony"), f"roi_synchrony_{BEH}_{{band}}_{{metric}}"
         for band in BANDS:

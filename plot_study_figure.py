@@ -1,12 +1,12 @@
-"""plot_study_figure.py -- electrode coverage, the site map (proposal Fig. 1B) and an example high-gamma response.
+"""plot_study_figure.py -- electrode coverage, the site map (proposal Fig. 1C) and an example high-gamma response.
 
   coverage  every analyzed bipolar pair (subject x label, deduplicated over sessions) at
             its MNI centroid on a glass brain, coloured by Burke lobe (hemispheres pooled);
             pairs with no lobe in grey. Legend gives subjects / electrodes per lobe (all
             pairs); pairs > MAX_OUTSIDE_MM outside the MNI152 brain mask (failed MNI
             registration; labels are native-space, so analyses are unaffected) not drawn.
-  sites     the pairs with a lobe, blue-white-red: site_power = high-gamma Cohen's d (word on vs. ISI, mean over
-            sessions; 1B). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
+  sites     the pairs with a lobe, blue-white-red: site_power = high-gamma Cohen's d (Δ word, mean over
+            sessions; 1C). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
             way; the direction a pair has in more than half its sessions, else none).
   example   one responsive electrode (plot_latency.responsive; default: the occipital
             electrode with the largest Cohen's d among sessions with >= 200 trials):
@@ -168,7 +168,7 @@ def main() -> None:
     el["lobe"] = el["lobe"].fillna("")
     coverage(plt.figure(figsize=(9, 3.2)), el, join(args.out_dir, "coverage"))
     sites = site_table(el)
-    heatmap(plt.figure(figsize=(9, 3.2)), sites, "d", "High-gamma power, word vs. ISI (Cohen's d)", join(args.out_dir, "site_power"))
+    heatmap(plt.figure(figsize=(9, 3.2)), sites, "d", "High-gamma power, Δ word (Cohen's d)", join(args.out_dir, "site_power"))
     example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"))
 
 
