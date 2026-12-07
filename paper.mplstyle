@@ -1,0 +1,16 @@
+# One style for every figure (loaded by fc_comparison_functions). Sizes are the printed sizes: figures drawn wider than
+# they print are rescaled by fc.legible(fig, printed width), which sets every text to font.size and titles to
+# axes.titlesize at that width.
+font.size: 7
+axes.titlesize: 8
+axes.labelsize: 7
+xtick.labelsize: 7
+ytick.labelsize: 7
+legend.fontsize: 7
+legend.title_fontsize: 7
+figure.titlesize: 8
+legend.frameon: False
+axes.spines.top: False
+axes.spines.right: False
+savefig.dpi: 300
+savefig.bbox: tight

@@ -85,9 +85,10 @@ def coverage(ax_fig: plt.Figure, el: pd.DataFrame, path: str) -> None:
     handles = [plt.Line2D([], [], ls="", marker="o", color=fc.LOBE_COLORS[lobe],
                           label=f"{lobe.capitalize()} ({el.loc[el.lobe == lobe, 'sub'].nunique()} subj., "
                                 f"{(el.lobe == lobe).sum():,} el.)") for lobe in fc.LOBES]
-    ax_fig.legend(handles=handles, loc="lower center", ncol=3, frameon=False, fontsize=11, markerscale=1.5, columnspacing=1,
+    ax_fig.legend(handles=handles, loc="lower center", ncol=2, markerscale=1.5, columnspacing=1,
                   bbox_to_anchor=(0.5, -0.16))
-    ax_fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight")
+    fc.legible(ax_fig, 6.5 * 0.65)   # printed width (in): draft2 Fig. 1B
+    ax_fig.savefig(f"{path}.png")
     print(f"[coverage] {len(el):,} electrodes, {el['sub'].nunique()} subjects; not drawn (> {MAX_OUTSIDE_MM} mm "
           f"outside the brain): {outside.sum()} from {el.loc[outside, 'sub'].nunique()} subjects -> {path}.png")
 
@@ -124,7 +125,7 @@ def surface_map(el: pd.DataFrame, column: str, label: str, path: str, cmap: str 
                             orientation="horizontal")
     colorbar.set_label(label)
     fc.legible(fig, 6.5 * 0.49)   # printed width in the proposal (in)
-    fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight"); plt.close(fig)
+    fig.savefig(f"{path}.png"); plt.close(fig)
 
 
 def site_table(el: pd.DataFrame) -> pd.DataFrame:
@@ -166,12 +167,12 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str) -> None
     ax.axhline(base, color="0.4", lw=0.8, ls=":")
     ax.axvline(0, color="k", lw=0.8)
     ylim = ax.get_ylim()
-    ax.text(-400, ylim[1], "Word off", ha="center", va="top", fontsize=10)
-    ax.text(300, ylim[1], "Word on", ha="center", va="top", fontsize=10)
+    ax.text(-400, ylim[1], "Word off", ha="center", va="top")
+    ax.text(300, ylim[1], "Word on", ha="center", va="top")
     ax.set_ylim(ylim)
     ax.set(xlabel="Time from word onset (ms)", ylabel="Normalized high-gamma power", xlim=(-700, 1000))
-    ax.spines[["top", "right"]].set_visible(False)
-    fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight")
+    fc.legible(fig, 6.5 * 0.4)   # printed width (in): draft2 Fig. 1C
+    fig.savefig(f"{path}.png")
     print(f"[example] {row['file']} {row['label']} ({p['reg_full'][ch]}), d = {row['cohens_d']:.2f}, "
           f"{len(on)} trials -> {path}.png")
 
@@ -193,7 +194,7 @@ def main() -> None:
     lat = pd.read_csv(fc.table_path(join(dirname(args.out_dir), "timing", "electrode_latency.csv")))   # plot_timing
     lat[["sub", "label"]] = lat["el"].str.split("|", n=1, expand=True)
     surface_map(sites.merge(lat[["sub", "label", "lat"]], on=["sub", "label"]), "lat", "High-gamma latency (ms)",
-                join(args.out_dir, "site_latency"), cmap="Purples_r")   # early = most intense
+                join(args.out_dir, "site_latency"), cmap="Reds_r")   # early = most intense
     example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"))
 
 

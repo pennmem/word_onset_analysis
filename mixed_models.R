@@ -2,8 +2,9 @@
 #
 #   Rscript mixed_models.R bands   results/burke_roi_power/roi_power_word_on_alpha_per_electrode.csv
 #                                  (the high-gamma CSV is read from the same place)
-#   Rscript mixed_models.R variance results/variance_structure [cores] [bands]   (plot_variance_structure.py;
-#                                  bands e.g. latency: refit only those, the other bands' rows of components.csv kept)
+#   Rscript mixed_models.R variance results/variance_structure [cores] [bands] [lobes] [optimizer]   (plot_variance_structure.py;
+#                                  bands e.g. latency, lobes e.g. occipital or all: refit only those, the other rows of
+#                                  components.csv kept; optimizer: lme4's, default bobyqa)
 #   Rscript mixed_models.R single   results/single_subject [cores]       (plot_variance_structure.py --single)
 #   Rscript mixed_models.R recall   results/recall [cores]               (plot_variance_structure.py --recall)
 #   Rscript mixed_models.R predict  results/recall [cores]               (plot_variance_structure.py --recall)
@@ -56,7 +57,9 @@ if (mode == "bands") {
   suppressMessages({library(parallel); library(MASS)})
   trials <- add_terms(fread(file.path(path, "trials.csv")))
   bands <- if (length(args) >= 4) strsplit(args[4], ",")[[1]] else c("alpha", "high_gamma", "latency")
-  jobs <- CJ(lobe = unique(trials$lobe), band = bands)
+  lobes <- if (length(args) >= 5 && args[5] != "all") strsplit(args[5], ",")[[1]] else unique(trials$lobe)
+  optimizer <- if (length(args) >= 6) args[6] else "bobyqa"
+  jobs <- CJ(lobe = lobes, band = bands)
   fits <- mclapply(seq_len(nrow(jobs)), function(i) {
     lobe_name <- jobs$lobe[i]; band <- jobs$band[i]
     rows <- trials[lobe == lobe_name & is.finite(get(band)) & (band == "latency" | in_power)]   # latency: its own electrodes
@@ -64,7 +67,7 @@ if (mode == "bands") {
     start <- Sys.time()
     region_term <- if (uniqueN(rows$region) >= 2) "+ (1 | region)" else ""
     model <- tryCatch(lmer(as.formula(paste(band, "~", rand, region_term)), data = rows,
-                           control = lmerControl(optimizer = "bobyqa", calc.derivs = TRUE)),
+                           control = lmerControl(optimizer = optimizer, calc.derivs = TRUE)),
                       error = function(e) { message(lobe_name, " ", band, ": ", conditionMessage(e)); NULL })
     if (is.null(model)) return(NULL)
     message(lobe_name, " ", band, ": ", nrow(rows), " rows, ", fit_minutes(start), " min")
@@ -81,7 +84,7 @@ if (mode == "bands") {
   for (part in c("components", "cov")) {
     out <- file.path(path, if (part == "cov") "components_cov.csv" else "components.csv")
     table <- rbindlist(lapply(fits, `[[`, part))
-    if (length(args) >= 4 && file.exists(out)) table <- rbind(fread(out)[!(band %in% bands)], table)
+    if (length(args) >= 4 && file.exists(out)) table <- rbind(fread(out)[!(band %in% bands & lobe %in% lobes)], table)
     fwrite(table, out)
   }
 } else if (mode == "single") {

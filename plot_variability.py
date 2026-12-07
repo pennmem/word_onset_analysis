@@ -72,7 +72,7 @@ def main() -> None:
     fig, ax = plt.subplots(figsize=(6, 3.6), layout="constrained")
     fc.roi_dot_panel(ax, {BANDS[band]: rel_stats[rel_stats["band"] == band] for band in BANDS}, "Electrode test-retest r")
     fc.legible(fig, 6.5 * 0.6)   # printed width in the proposal (in)
-    fig.savefig(join(args.out_dir, "electrode_reliability.png"), dpi=200); plt.close(fig)
+    fig.savefig(join(args.out_dir, "electrode_reliability.png")); plt.close(fig)
     print(rel_stats[["band", "roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string(index=False))
 
     pd.set_option("display.width", 200)

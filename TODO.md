@@ -55,7 +55,6 @@
   - Gelman & Stern 2006 (Am Stat): "significant vs not" is not a difference -> report one gradient test, not a ranking of regions.
 
 ## Proposal (variability of the word response): to confirm
-- catFR related vs unrelated (2026-12-06, `category_contrasts.png`, not yet in the proposal/draft): frontal late-ISI rise before a related word (q = .026). Related = predictable in catFR (fixed pairs), so meaning and expectation are not separable; a related word follows the first word of a pair, an unrelated one the second (check the previous word's response does not differ). Decide: Fig. 5C or supplement; literature check (catFR encoding priming / anticipation).
 - Rerun with the 0-600 ms latency (2026-12-03 window change): 2B latency variance fits (6) and the 5B recall model; text numbers for both after.
 - Fig. 2A occipital high-gamma (2026-12-04 every-electrode fit): (1|region) variance 8.56 (85% share) vs subregion means 0.09-0.69 d (5 subregions); a failed fit. Refit occipital high gamma before using 2A; other power fits have region shares <= 0.008.
 - Fig. 1C: a few responsive electrodes have a mean latency near or below 0 ms (template half-max + a lag down to -200 ms); likely weak responses where the cross-correlation is unreliable. Check before the paper (e.g. drop electrodes whose average curve peaks below a threshold).

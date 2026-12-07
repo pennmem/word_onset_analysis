@@ -68,7 +68,7 @@
 \date{}
 
 \begin{document}
-\newcommand{\abstracttext}{Studies of free recall describe the average brain response to a presented word, yet single responses vary widely around this average, and what sets a given response is unknown. Recording intracranial EEG in 361 subjects performing delayed free recall, we measured the high-gamma (70--150 Hz) power and latency of every word event relative to the inter-stimulus interval (ISI) before it. Few sites respond on average (6\% of electrodes increase and 1\% decrease, a third of occipital electrodes), and outside occipital cortex responsive sites respond at widely different times. Across events, which word is shown explains at most 1\% of the response's variance and the task at most 3\%; most is unique to an electrode on that event, and the largest structured part is shared by a region's electrodes on that event. Its timing is shared too: a delay at half of the occipital electrodes reappears in temporal, parietal and limbic cortex, and event-by-event connectivity between regions halves from sites with similar latencies to sites 150 ms apart. The response depends on the event before it: it is larger after a long ISI and drifts slowly across a list while its delay resets with each word, and the raised activity before a word is the tail of the previous one rather than anticipation. Controlling for word identity and the task, a larger and a later response predict recall in every region. Single responses to a word vary mainly with ongoing brain state rather than with the word, and this state predicts what is remembered.}
+\newcommand{\abstracttext}{Studies of free recall describe the average brain response to a presented word, yet single responses vary widely around this average, and what sets a given response is unknown. Recording intracranial EEG in 361 subjects performing delayed free recall, we measured the high-gamma (70--150 Hz) power and latency of every word event relative to the inter-stimulus interval (ISI) before it. Few sites respond on average (6\% of electrodes increase and 1\% decrease, a third of occipital electrodes), and outside occipital cortex responsive sites respond at widely different times. Across events, which word is shown explains at most 1\% of the response's variance and the task at most 3\%; most is unique to an electrode on that event, and the largest structured part is shared by a region's electrodes on that event. Its timing is shared too: a delay at half of the occipital electrodes reappears in temporal, parietal and limbic cortex, and event-by-event connectivity between regions halves from sites with similar latencies to sites 150 ms apart. The response depends on what came before it: it is larger after a long ISI, the activity just before a word predicts its response beyond the previous word's response (most in frontal and parietal cortex), and its delay resets with each word. Controlling for word identity and the task, a larger and a later response predict recall in every region. Single responses to a word vary mainly with ongoing brain state rather than with the word, and this state predicts what is remembered.}
 \maketitle
 
 
@@ -131,7 +131,7 @@ An event is one presentation of a word. We analyzed events at every serial posit
   \draw[black!60] (8,-2.2) -- (8,-3.55);
 \end{tikzpicture}}
 \end{minipage}\\[8pt]
-\panelc{B}{0.6}{img/fig1b_coverage.png}\hfill\panelc{C}{0.38}{img/fig1c_example.png}
+\panelc{B}{0.604}{img/fig1b_coverage.png}\hfill\panelc{C}{0.371}{img/fig1c_example.png}
 \caption{Task and analysis. (A) Free-recall task. Each list began with a countdown, followed by 12 or 15 words, each shown for 1600 ms and separated by a 750--1000 ms blank-screen inter-stimulus interval (ISI; 800--1200 ms in the variant), then an arithmetic distractor and aloud recall. Each word's response (word on, 0--600 ms) was compared with the ISI before it (word off, $-700$ to $-100$ ms). The first word of each list follows the countdown and was excluded. (B) Every analyzed bipolar pair at its MNI location, coloured by region of interest (hemispheres pooled); subjects and electrodes per region in the legend. (C) High-gamma power at an example occipital electrode, divided by its word-off mean (mean and 95\% CI across word events).}
 \label{fig:study}
 \end{figure*}
@@ -162,7 +162,7 @@ To sort events without selecting the noise they are measured on \citep{Kriegesko
 For every pair of responsive electrodes in different regions, on different leads, with at least 20 shared events, we correlated their response curves over time within each event and averaged over events; from this we subtracted the same correlation between different events (the exact mean over all pairs of different events, equivalent to shuffling the event order; \citealp{PinheiroChagas_2024}). The subtraction removes what the two curves share only because both electrodes respond to every word, so pairs with similar average curves are not connected by construction. Per subject, connectivity was regressed on the two electrodes' latency difference and their MNI distance, and the slopes were tested against zero across subjects.
 
 \subsection*{Previous event}\label{previous-event}
-Events were split at the session median of the ISI before them. To separate anticipation from the previous word's offset response, word-off curves per ISI quartile were aligned to the next word's onset and to the previous word's offset. Drift was the correlation, per electrode and session, between an event's response and that of the event one (and two) back in the same list, after removing serial-position means.
+Events were split at the session median of the ISI before them. To separate anticipation from the previous word's offset response, word-off curves per ISI quartile were aligned to the next word's onset and to the previous word's offset. Drift was the correlation, per electrode and session, between an event's response and that of the event one (and two) back in the same list, after removing serial-position means. To ask whether the state before a word predicts the response to it, each responsive electrode's event power was correlated, per session, with its power late in the ISI before the word ($-300$ to $-100$ ms, after the previous word's offset tail) with the previous word's power in the same list partialled out, and with the previous word's power with the late ISI partialled out, after removing serial-position means (sessions with $\ge 20$ such events); the partial correlations were averaged per electrode, subject and region.
 
 \subsection*{Recall model}\label{recall-model}
 Per region, a logistic mixed model predicted recall from the event's power and latency, the ISI before it and the previous event's power (each averaged over the region's responsive electrodes and z-scored within session), with the task and word-identity random intercepts of \citet{DeHaan_2026}, so each predictor is read with the others held fixed, controlling for the word and the task, in log-odds per SD \citep{Gelman_2008,Ezzyat_2017}. Coefficients were tested with Wald $z$ tests. A check model added word length (letters) and frequency \citep[SUBTLEX-US;][]{Brysbaert_2009}, in English sessions.
@@ -176,8 +176,8 @@ The subject was the unit of analysis. Values were averaged over sessions per ele
 \subsection*{1. Few sites respond, at widely different times}\label{res-sites}
 \begin{figure*}[!tp]
 \centering
-\includegraphics[width=0.8\linewidth]{regions_power_latency.png}\\[6pt]
-\panelc{C}{0.49}{site_power.png}\hfill\panelc{D}{0.49}{site_latency.png}
+\includegraphics[width=0.929\linewidth]{regions_power_latency.png}\\[6pt]
+\panelc{C}{0.455}{site_power.png}\hfill\panelc{D}{0.455}{site_latency.png}
 \caption{Few sites respond to a word, most in occipital cortex; elsewhere they respond at widely different times. (A) High-gamma $\Delta$ word; dots: subjects. (B) Latency of responsive electrodes. (C) High-gamma $\Delta$ word and (D) latency, smoothed over the cortex (10 mm).}
 \label{fig:sites}
 \end{figure*}
@@ -186,7 +186,7 @@ At word onset, HG rose in occipital cortex ($\Delta$ word $d = +0.32$) and fell 
 \subsection*{2. Most of the response varies from event to event, not with the word}\label{res-variance}
 \begin{figure*}[!tp]
 \centering
-\includegraphics[width=0.9\linewidth]{variance_components.png}
+\includegraphics[width=0.929\linewidth]{variance_components.png}
 \caption{Most of the response is unique to an electrode on that event; the word and the task explain almost none, and its largest structured part is shared by a region's electrodes. Variance shares of high-gamma (A) power and (B) latency; numbers: subjects/electrodes.}
 \label{fig:variance}
 \end{figure*}
@@ -195,7 +195,7 @@ Across events, which word was shown explained at most 1\% of the variance of HG 
 \subsection*{3. An event's delay is shared and passed on}\label{res-timing}
 \begin{figure*}[!tp]
 \centering
-\panelc{A}{0.55}{fig2c_propagation_shift.png}\hfill\panelc{B}{0.4}{connectivity_latency.png}
+\panelc{A}{0.520}{fig2c_propagation_shift.png}\hfill\panelc{B}{0.371}{connectivity_latency.png}
 \caption{An occipital delay is passed on to temporal, parietal and limbic cortex, and connectivity between regions falls with their difference in timing. (A) Lag of late behind early events, split by occipital latency. (B) Event-by-event connectivity against latency difference.}
 \label{fig:timing}
 \end{figure*}
@@ -204,16 +204,17 @@ An event's delay was shared by a region's electrodes: events late at one half of
 \subsection*{4. The response depends on the event before it}\label{res-previous}
 \begin{figure*}[!tp]
 \centering
-\panelc{A}{0.45}{fig4a_wait_waveforms.png}\hfill\panelc{B}{0.5}{fig3d_peaklat.png}
-\caption{Each response depends on the event before it: it is larger after a long ISI. (A) Occipital high gamma after long vs.\ short ISIs. (B) Long $-$ short ISI.}
+\panelc{A}{0.464}{fig4a_wait_waveforms.png}\hfill\panelc{B}{0.446}{fig3d_peaklat.png}\\[6pt]
+\panelc{C}{0.743}{prestimulus_state.png}
+\caption{Each response depends on what came before it: it is larger after a long ISI and predicted by the activity just before it. (A) Occipital high gamma after long vs.\ short ISIs. (B) Long $-$ short ISI. (C) Partial correlation of each response with the late ISI ($-300$ to $-100$ ms) and with the previous word's response, each controlling for the other.}
 \label{fig:wait}
 \end{figure*}
-After a short ISI, occipital HG was still raised before the next word (Fig.~\ref{fig:wait}A). Aligned to the previous word's offset, however, all ISIs fell on one decay that ended about 300 ms after it (Supplementary Fig.~\ref{fig:offset}): the raised activity is the tail of the previous response, not anticipation of the next. After a long ISI the occipital response was larger ($+0.028$, $q = .002$) but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. Responses drifted slowly across a list: an event's response correlated with the previous event's ($r = 0.03$--$0.08$, all regions) nearly as much as with the event two back ($r = 0.02$--$0.06$), as expected from slowly drifting temporal context \citep[study patterns;][]{Manning_2011}. An event's delay, by contrast, did not carry over: words after a late response at one half of a region's electrodes were no later at the other half ($|$lag$| \le 3$ ms, all $q > .7$).
+After a short ISI, occipital HG was still raised before the next word (Fig.~\ref{fig:wait}A). Aligned to the previous word's offset, however, all ISIs fell on one decay that ended about 300 ms after it (Supplementary Fig.~\ref{fig:offset}): the raised activity is the tail of the previous response, not anticipation of the next. After a long ISI the occipital response was larger ($+0.028$, $q = .002$) but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. Responses drifted slowly across a list: an event's response correlated with the previous event's ($r = 0.03$--$0.08$, all regions) nearly as much as with the event two back ($r = 0.02$--$0.06$), as expected from slowly drifting temporal context \citep[study patterns;][]{Manning_2011}. An event's delay, by contrast, did not carry over: words after a late response at one half of a region's electrodes were no later at the other half ($|$lag$| \le 3$ ms, all $q > .7$). Activity just before a word predicted its response: with the previous word's response in the same model, late-ISI power predicted the response in every region, most in frontal (partial $r = 0.106$) and parietal cortex (0.108) and least in occipital cortex (0.048), where the average response is largest; the previous word's response added partial $r = 0.03$--$0.07$ (all $q \le .002$; Fig.~\ref{fig:wait}C; 299 subjects).
 
 \subsection*{5. The response, not the word, predicts recall}\label{res-recall}
 \begin{figure*}[!tp]
 \centering
-\includegraphics[width=0.85\linewidth]{fig4b_recall_model.png}
+\includegraphics[width=0.929\linewidth]{fig4b_recall_model.png}
 \caption{The response predicts recall, controlling for the word and the task. Recall model per region, all predictors at once.}
 \label{fig:memory}
 \end{figure*}
@@ -227,7 +228,7 @@ The occipital HG increase and its order across regions match smaller iEEG studie
 
 The delay of a single event was passed on from occipital cortex to temporal, parietal and limbic cortex, and connectivity between regions fell with their difference in timing, as found for activations ordered across regions \citep{PinheiroChagas_2024}. Connectivity was strongest at zero lag rather than at the latency difference between two sites, so regions with similar timing share fluctuations rather than pass a delayed copy of one response to the next.
 
-The response also depended on what came before it. The raised activity before a word after a short ISI is the tail of the previous word's offset response, so it does not reflect anticipation; the larger response after a long ISI fits recovery from adaptation \citep{Groen_2022}; and the response drifts slowly across a list, while its delay resets with each word. A larger and a later response predicted recall, controlling for the word, in line with brain-state accounts of encoding \citep{Ezzyat_2017,Weidemann_2021}.
+The response also depended on what came before it. The raised activity before a word after a short ISI is the tail of the previous word's offset response, so it does not reflect anticipation; the larger response after a long ISI fits recovery from adaptation \citep{Groen_2022}; the activity just before a word predicts its response, most where the average response is weakest; and the response drifts slowly across a list, while its delay resets with each word. A larger and a later response predicted recall, controlling for the word, in line with brain-state accounts of encoding \citep{Ezzyat_2017,Weidemann_2021}.
 
 \subsection*{Limitations}\label{limitations}
 \begin{itemize}
@@ -270,31 +271,32 @@ Recall & rate 6--58\% & not recalled (140 words) & recalled (50) & Fig.~\ref{fig
 \end{table}
 
 \begin{figure}[H]\centering
-\panelc{A}{0.45}{electrode_reliability.png}\hfill\panelc{B}{0.53}{alpha_hg_across_electrodes.png}
+\panelc{A}{0.557}{electrode_reliability.png}\\[6pt]
+\panelc{B}{0.696}{alpha_hg_across_electrodes.png}
 \caption{Site differences replicate best in occipital cortex, and alpha and high gamma agree on where an electrode responds more than on its sign. (A) Test-retest $r$ of electrodes' Cohen's $d$ between session halves. (B) Alpha vs.\ high gamma across a region's electrodes.}
 \label{fig:stable}
 \end{figure}
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.9\linewidth]{figS2_subregion_waveforms.png}
+\includegraphics[width=0.929\linewidth]{figS2_subregion_waveforms.png}
 \caption{Subregions of a region differ in when and how strongly they respond. Subregions with $\geq$ 20 subjects (legend: subjects).}
 \label{fig:subregion}
 \end{figure}
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.9\linewidth]{fig2b_latency_range.png}
+\includegraphics[width=0.929\linewidth]{fig2b_latency_range.png}
 \caption{An event's delay is shared by a region's electrodes. Events early vs.\ late at the other half of the region's electrodes (legend: mean latency).}
 \label{fig:within}
 \end{figure}
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.75\linewidth]{figS3_offset_alignment.png}
+\includegraphics[width=0.789\linewidth]{figS3_offset_alignment.png}
 \caption{The raised power after a short ISI is the previous word's tail, not anticipation of the next. Occipital high gamma per ISI quartile, aligned to the next word's onset (left) and the previous word's offset (right).}
 \label{fig:offset}
 \end{figure}
 
 \begin{figure}[H]\centering
-\includegraphics[width=0.9\linewidth]{fig4a_word_contrasts.png}
+\includegraphics[width=0.929\linewidth]{fig4a_word_contrasts.png}
 \caption{Word length and frequency change the response. Long $-$ short and rare $-$ frequent words \citep{Brysbaert_2009}.}
 \label{fig:words}
 \end{figure}

@@ -243,7 +243,7 @@ def recall_sme_figure(tdir: str, out_dir: str) -> None:
         fc.roi_dot_panel(ax, {CONTRASTS["recalled"]: stats[(stats["contrast"] == "recalled") & (stats["measure"] == m)]}, label)
         if ax is not axes[0]:
             ax.get_legend().remove()
-    fig.savefig(join(out_dir, "recall_sme.png"), dpi=200); plt.close(fig)
+    fig.savefig(join(out_dir, "recall_sme.png")); plt.close(fig)
 
 
 # Fig. 4 recall model: predictor -> x tick label; the brain model, then the same + the word's own features
@@ -299,9 +299,9 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")
     fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "brain") & (fixed["term"] == k)]
                           for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
-    ax.legend(frameon=False, ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
+    ax.legend(ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
     fc.legible(fig, 6.5)
-    fig.savefig(join(out_dir, "recall_model.png"), dpi=200); plt.close(fig)
+    fig.savefig(join(out_dir, "recall_model.png")); plt.close(fig)
 
 
 def single_subject_figure(tdir: str, out_dir: str) -> None:
@@ -325,17 +325,16 @@ def single_subject_figure(tdir: str, out_dir: str) -> None:
                 width = float(shares.reindex(terms).fillna(0).sum())
                 ax.barh(y, width, left=left, color=col, height=0.75, edgecolor="w", lw=1.5, label=group_name if y == 0 else None)
                 if width >= 0.1:   # the label fits the segment at the printed size
-                    ax.text(left + width / 2, y, f"{width:.0%}", ha="center", va="center", fontsize=11,
+                    ax.text(left + width / 2, y, f"{width:.0%}", ha="center", va="center",
                             color="k" if col in ("#f2c12e", "#d9d9d9") else "w")
                 left += width
-        ax.set_yticks(range(len(rows)), list(rows), fontsize=10); ax.set_xlim(0, 1)
-        ax.set_title(f"{BANDS[band]}, occipital", fontsize=13); ax.set_xlabel("Share of variance across events", fontsize=11)
-        ax.spines[["top", "right"]].set_visible(False)
+        ax.set_yticks(range(len(rows)), list(rows)); ax.set_xlim(0, 1)
+        ax.set_title(f"{BANDS[band]}, occipital"); ax.set_xlabel("Share of variance across events")
     axes[0].invert_yaxis()
     handles, labels = axes[0].get_legend_handles_labels()
-    fig.legend(handles, labels, frameon=False, fontsize=10, ncol=5, loc="upper center", bbox_to_anchor=(0.5, 1.12))
+    fig.legend(handles, labels, ncol=5, loc="upper center", bbox_to_anchor=(0.5, 1.12))
     fc.legible(fig, 6.5 * 0.8)   # printed width in the proposal (in)
-    fig.tight_layout(rect=(0, 0, 1, 0.9)); fig.savefig(join(out_dir, "single_subject_shares.png"), dpi=200, bbox_inches="tight")
+    fig.tight_layout(rect=(0, 0, 1, 0.9)); fig.savefig(join(out_dir, "single_subject_shares.png"))
     print("[single] example subject", example, info.loc[example].to_dict())
 
 
@@ -496,7 +495,7 @@ def main() -> None:
                 ax.barh(range(len(shares)), width, left=left, color=col, height=0.75, edgecolor="w", lw=1.5, label=group)
                 for y, (seg_left, seg_width) in enumerate(zip(left, width)):
                     if seg_width >= 0.1:   # the label fits the segment at the printed size
-                        ax.text(seg_left + seg_width / 2, y, f"{seg_width:.0%}", ha="center", va="center", fontsize=11,
+                        ax.text(seg_left + seg_width / 2, y, f"{seg_width:.0%}", ha="center", va="center",
                                 color="k" if col in ("#f2c12e", "#d9d9d9") else "w")
                 left += width; below += terms
                 if group != list(GROUPS)[-1]:
@@ -509,19 +508,17 @@ def main() -> None:
                     ax.barh(y, hi - lo, left=lo, height=0.75, color="k", alpha=0.25, lw=0)
             sizes = comps[comps["band"] == b].groupby("lobe")[["nsub", "nel"]].first().reindex(shares.index)
             for y, row in enumerate(sizes.itertuples()):
-                ax.text(1.01, y, f"{row.nsub}/{row.nel}", va="center", fontsize=9, color="0.35")
-            ax.set_yticks(range(len(shares)), [f"$\\bf{{{l.capitalize()}}}$" for l in shares.index], fontsize=12)
-            ax.set_xlim(0, 1); ax.set_title(lab, fontsize=14); ax.set_xlabel("Share of variance across events", fontsize=12)
-            ax.tick_params(axis="x", labelsize=11)
-            ax.spines[["top", "right"]].set_visible(False)
+                ax.text(1.01, y, f"{row.nsub}/{row.nel}", va="center", color="0.35")
+            ax.set_yticks(range(len(shares)), [f"$\\bf{{{l.capitalize()}}}$" for l in shares.index])
+            ax.set_xlim(0, 1); ax.set_title(lab); ax.set_xlabel("Share of variance across events")
         axes[0].invert_yaxis()   # shared y: once for all panels
         handles, labels = axes[0].get_legend_handles_labels()
-        fig.legend(handles, labels, frameon=False, fontsize=12, ncol=3 if len(bands) > 1 else 2, loc="upper center", bbox_to_anchor=(0.5, 1.08))
+        fig.legend(handles, labels, ncol=3 if len(bands) > 1 else 2, loc="upper center", bbox_to_anchor=(0.5, 1.08))
         fc.legible(fig, 6.5)   # printed width in the proposal (in)
         for k, ax in enumerate(axes):   # panel letters as the proposal's \panel: bold Computer Modern, \Large at 11 pt (after legible)
             ax.text(-0.12, 1.02, "AB"[k], transform=ax.transAxes, fontsize=14.4 * fig.get_figwidth() / 6.5, family="cmb10",
                     ha="right", va="bottom")
-        fig.tight_layout(rect=(0, 0, 1, 0.84)); fig.savefig(join(args.out_dir, f"{name}.png"), dpi=200, bbox_inches="tight"); plt.close(fig)
+        fig.tight_layout(rect=(0, 0, 1, 0.84)); fig.savefig(join(args.out_dir, f"{name}.png")); plt.close(fig)
 
     # 2. alpha vs high gamma
     el_d = el_sess.groupby(["subject", "lobe", "electrode"], as_index=False)[["d_alpha", "d_hg"]].mean()
@@ -540,7 +537,7 @@ def main() -> None:
     pd.concat([t.assign(measure=lab) for lab, t in r_stats.items()]).to_csv(join(tdir, "alpha_hg_coupling_r_stats.csv"), index=False)
     fc.roi_dot_panel(ax, r_stats, "r (alpha vs high-gamma response)")
     fc.legible(fig, 6.5 * 0.75)
-    fig.savefig(join(args.out_dir, "alpha_hg_across_electrodes.png"), dpi=200); plt.close(fig)
+    fig.savefig(join(args.out_dir, "alpha_hg_across_electrodes.png")); plt.close(fig)
     paired_t = el_sess.groupby(["lobe", "electrode"], as_index=False)[["n", "pa_sum", "pa_sq", "pg_sum", "pg_sq"]].sum()
     for k, sm, sq in (("alpha", "pa_sum", "pa_sq"), ("high_gamma", "pg_sum", "pg_sq")):
         tval = (paired_t[sm] / paired_t["n"]) / np.sqrt((paired_t[sq] - paired_t[sm] ** 2 / paired_t["n"]) / (paired_t["n"] - 1) / paired_t["n"])

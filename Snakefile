@@ -39,6 +39,7 @@ PROPOSAL = {"regions_power_latency": "timing/regions_power_latency.png",        
             "connectivity_latency": "timing/connectivity_latency.png",                       # 3B
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 4A
             "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 4B
+            "prestimulus_state": "timing/prestimulus_state.png",                             # 4C
             "fig4a_word_contrasts": "timing/word_contrasts.png",                             # S5
             "fig4b_recall_model": "recall/recall_model.png",                                 # 5
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
@@ -104,7 +105,7 @@ rule single_subject: # check, not in the proposal (needs the group fit)
     threads: workflow.cores
     shell: f"{PY} plot_variance_structure.py --single --max-electrodes 100000 --cores {{threads}} --out-dir {FIG}/single_subject"
 
-rule timing:         # 1A-B, 3A-B, 4A-B, S2-S5 (1A reads plot_boxplots' table)
+rule timing:         # 1A-B, 3A-B, 4A-C, S2-S5 (1A reads plot_boxplots' table)
     input: rules.power.output
     output: touch(f"{DONE}/real/timing")
     shell: f"{PY} plot_timing.py --out-dir {FIG}/timing"

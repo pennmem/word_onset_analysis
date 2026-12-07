@@ -25,6 +25,7 @@ from os.path import join
 import pandas as pd
 
 import matplotlib.pyplot as plt
+plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "paper.mplstyle"))   # every figure
 
 from misc import *  # noqa: F401,F403
 from mne_connectivity import (  # pyright: ignore[reportMissingTypeStubs]
@@ -611,17 +612,15 @@ def _roi_axis_furniture(
     ax.axhline(0, color="0.7", lw=0.9, zorder=0)
     ax.set_xlim(min(pos) - 0.7, max(pos) + 0.7)
     ax.set_xticks(list(pos))
-    ax.set_xticklabels([r[0] if r[0] != "B" else "" for r in roi_order], fontsize=11, color="0.35")
+    ax.set_xticklabels([r[0] if r[0] != "B" else "" for r in roi_order], color="0.35")
     for lobe in lobes:
         xs = [x for x, r in zip(pos, roi_order) if r.split("-", 1)[1] == lobe]
         if xs:
             name = "Hippo-\ncampus" if lobe == "hippocampus" else lobe.capitalize()   # fits the compact bars
             ax.annotate(name, (float(np.mean(xs)), 0), xycoords=("data", "axes fraction"),
                         xytext=(0, -22), textcoords="offset points", ha="center", va="top",
-                        fontsize=12, fontweight="bold", color=LOBE_COLORS.get(lobe, "k"))
+                        fontweight="bold", color=LOBE_COLORS.get(lobe, "k"))
     ax.set_axisbelow(True)
-    for spine in ("top", "right"):
-        ax.spines[spine].set_visible(False)
 
 
 def box_dots(ax: Any, data: Sequence[Any], positions: Sequence[float], colors: Sequence[Any],
@@ -724,10 +723,10 @@ def roi_bar_panel(
         ax.bar(pos[i], row["mean"], yerr=row["sem"], width=0.7, capsize=3, edgecolor="0.15",
                ecolor="0.2", color=roi_color(roi), zorder=3)
         ax.annotate(f"{int(row['n_subjects'])}", (pos[i], 0.015), xycoords=("data", "axes fraction"),
-                    ha="center", va="bottom", fontsize=9, color="0.45")
+                    ha="center", va="bottom", color="0.45")
         if stars(float(row["q"])):
             ax.annotate(stars(float(row["q"])), (pos[i], 0.93), xycoords=("data", "axes fraction"),
-                        ha="center", va="bottom", fontsize=11, fontweight="bold")
+                        ha="center", va="bottom", fontweight="bold")
     lo, hi = np.nanmin(stats["mean"] - stats["sem"]), np.nanmax(stats["mean"] + stats["sem"])
     pad = 0.12 * (max(hi, 0) - min(lo, 0))
     ax.set_ylim(min(lo, 0) - 1.4 * pad, max(hi, 0) + 1.6 * pad)   # room for n and stars
@@ -761,10 +760,10 @@ def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str, lobes: S
             ax.errorbar(x, row["mean"], yerr=row["sem"], fmt="o", ms=5, color=LOBE_COLORS[lobe], lw=1.2,
                         label=lobe.capitalize() if k == 0 else None)
             ax.annotate(stars(float(row["q"])), (x, row["mean"] + row["sem"]), textcoords="offset points", xytext=(0, 2),
-                        ha="center", va="bottom", fontsize=7)
+                        ha="center", va="bottom")
     ax.axhline(0, color="0.5", lw=0.8); ax.set_xticks(range(len(stats)), list(stats))
-    ax.set_ylabel(ylabel); ax.spines[["top", "right"]].set_visible(False)
-    ax.legend(frameon=False, fontsize=8, loc="best")
+    ax.set_ylabel(ylabel)
+    ax.legend(loc="best")
 
 
 def _annotate_counts_and_stars(
@@ -778,14 +777,14 @@ def _annotate_counts_and_stars(
             continue
         ax.annotate(f"{int(n[i])}", (pos[i], 0.015),
                     xycoords=("data", "axes fraction"), ha="center",
-                    va="bottom", fontsize=7, color="0.45")
+                    va="bottom", color="0.45")
         if stats_by_roi is None or n[i] < MIN_SUBJECTS_ROI or roi not in stats_by_roi.index \
                 or not np.isfinite(tops[i]):
             continue
         star = stars(float(stats_by_roi.loc[roi, "q"]))
         if star:
             ax.annotate(star, (pos[i], tops[i]), textcoords="offset points",
-                        xytext=(0, 5), ha="center", va="bottom", fontsize=11,
+                        xytext=(0, 5), ha="center", va="bottom",
                         fontweight="bold", color="k")
 
 
@@ -800,16 +799,15 @@ def roi_figure(
     fig, axes = plt.subplots(n, 1, figsize=(width, height * n + 0.8))
     for ax, (ylabel, draw) in zip(np.atleast_1d(axes), panels):
         draw(ax)
-        ax.set_ylabel(ylabel, fontsize=13)
-        ax.tick_params(axis="y", labelsize=11)
+        ax.set_ylabel(ylabel)
     if print_width:
         legible(fig, print_width)
     fig.tight_layout(rect=(0, 0.02, 1, 0.97))
 
     os.makedirs(out_dir, exist_ok=True)
     path = join(out_dir, stem)
-    fig.savefig(f"{path}.png", dpi=200, bbox_inches="tight")
-    fig.savefig(f"{path}.pdf", bbox_inches="tight")
+    fig.savefig(f"{path}.png")
+    fig.savefig(f"{path}.pdf")
     print(f"[saved] {path}.png / .pdf")
     plt.close(fig)
 
@@ -933,11 +931,11 @@ def epoch_network_figure(out_dir: str, stem: str, ylabel: str, top_n: int = 5,
                 for roi, (px, py, _) in zip(rois, xyz):
                     hemi, lobe = roi.split("-", 1)
                     below = lobe == "occipital"   # under the node, away from parietal
-                    glass_ax.text(px, py + (-7 if below else 7), hemi + lobe[:2].title(), fontsize=9,
+                    glass_ax.text(px, py + (-7 if below else 7), hemi + lobe[:2].title(),
                                   fontweight="bold", ha="center", va="top" if below else "bottom", zorder=1000,
                                   path_effects=[patheffects.withStroke(linewidth=2.5, foreground="white")])
             if r == 0:
-                cell(r, c).set_title(f"{w0:g}–{w1:g} ms", fontsize=15)
+                cell(r, c).set_title(f"{w0:g}–{w1:g} ms")
         handles = [Line2D([], [], marker="o", ls="", color="red", ms=9, label="Positive hub"),
                    Line2D([], [], marker="o", ls="", color="blue", ms=9, label="Negative hub"),
                    Line2D([], [], color="red", lw=3, label="Synchronized"),
@@ -946,13 +944,12 @@ def epoch_network_figure(out_dir: str, stem: str, ylabel: str, top_n: int = 5,
         (cell(r, rows_per_band * ncol - 1) if spare else cell(r, n_epochs - 1)).legend(
                            handles=handles, loc="center" if spare else "center left",
                            bbox_to_anchor=(0.5, 0.5) if spare else (1.05, 0.5),
-                           frameon=False, fontsize=11, title_fontsize=12,
                            title=ylabel.format(metric=METRIC_LABELS.get(metric, metric)).replace(" (", "\n("))
         cell(r, 0).text(-0.08, 0.5, row_label, transform=cell(r, 0).transAxes,
-                        rotation=90, ha="right", va="center", multialignment="center", fontsize=15)
+                        rotation=90, ha="right", va="center", multialignment="center")
     path = join(out_dir, stem.replace("_{band}", "").replace("_{metric}", "") + tag)
-    fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight")
-    fig.savefig(f"{path}.pdf", bbox_inches="tight")
+    fig.savefig(f"{path}.png")
+    fig.savefig(f"{path}.pdf")
     print(f"[saved] {path}.png / .pdf")
     plt.close(fig)
 
@@ -998,7 +995,7 @@ def lobe_key(fig: Any, y: float = 1.0, fontsize: float = 11) -> None:
     from matplotlib.lines import Line2D
     fig.legend([Line2D([], [], ls="") for _ in LOBE_COLORS], [lobe.capitalize() for lobe in LOBE_COLORS],
                labelcolor=list(LOBE_COLORS.values()), loc="lower center", bbox_to_anchor=(0.5, y),
-               ncol=len(LOBE_COLORS), frameon=False, handlelength=0, handletextpad=0, columnspacing=1.5,
+               ncol=len(LOBE_COLORS), handlelength=0, handletextpad=0, columnspacing=1.5,
                prop={"size": fontsize, "weight": "bold"})
 
 
@@ -1020,8 +1017,8 @@ def roi_curve_figure(stats: pd.DataFrame, x: str, path: str, xlabel: str, ylabel
         ax.plot(xs, mean, lw=1.6, color=color, zorder=3)
         for xi, qi in zip(xs, roi_rows["q"].to_numpy(float)):
             if stars(qi):
-                ax.text(xi, ylim * 0.80, stars(qi), ha="center", va="center", fontsize=9, zorder=4)
-        ax.set_title(f"{pretty_roi(roi)}  (n={int(np.nanmax(roi_rows['n']))})", fontsize=9, color=color,
+                ax.text(xi, ylim * 0.80, stars(qi), ha="center", va="center", zorder=4)
+        ax.set_title(f"{pretty_roi(roi)}  (n={int(np.nanmax(roi_rows['n']))})", color=color,
                      fontweight="bold")
         ax.set_ylim(-ylim, ylim)
     for ax in axes[len(rois):]:
@@ -1032,7 +1029,7 @@ def roi_curve_figure(stats: pd.DataFrame, x: str, path: str, xlabel: str, ylabel
         axes[r * ncol].set_ylabel(ylabel)
     fig.tight_layout()
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    fig.savefig(f"{path}.png", dpi=160)
+    fig.savefig(f"{path}.png")
     plt.close(fig)
     return f"{path}.png"
 
