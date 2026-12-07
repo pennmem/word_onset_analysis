@@ -9,7 +9,8 @@ the two electrodes' curves of the same event minus that of different events (Pin
 trial order; here the exact mean over all pairs of different events). State before the word (4C): per responsive
 electrode and session, the partial r of the event's power with the late-ISI power before it (STATE_MS, after the previous
 word's offset tail, S4), the previous word's power (same list) partialled out, and vice versa; serial-position means
-removed.
+removed. Waveforms (4D): events split at the session median of late-ISI power at the other half of the
+electrode's region, the word's curve and its previous word's (STATE_LOBES).
 
     python plot_timing.py [--from-pkl] [--seeds N]   (--seeds 200: the held-out splits on 200 random electrode halves)
 -> figures/timing/*.png, results/timing/*.csv, curves.pkl
@@ -41,8 +42,11 @@ from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, SME_MEASURES, ele
 #   held_lat: session median of the event's latency at the other half of the electrode's region
 #   prev_lat: list median of that latency on the previous word of the list (does an event's delay persist? text only)
 #   length, frequency: session median of the word's letters / SUBTLEX-US frequency, English sessions (S5)
+#   state: session median of the event's late-ISI power (STATE_MS) at the other half of the electrode's region (4C);
+#     state_prev: the previous word (same list) of those events
 SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",),
-          "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",)}
+          "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",),
+          "state": ("both",), "state_prev": ("post",)}
 WORD_SPLITS = {"length": ("long", "short"), "frequency": ("rare", "frequent")}   # S5: a - b
 SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # S3, 3A: a - b
                "prev_lat": ("late", "early")}
@@ -58,6 +62,7 @@ WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "b
 YLAB = "High-gamma power\n(Cohen's d units)"
 S2_MIN_SUBJECTS = 20   # subregions drawn in S2 (descriptive; tests keep fc.MIN_SUBJECTS_ROI)
 STATE_MS, MIN_STATE_EVENTS = (-300, -100), 20   # 4C: late ISI (ms to the word), events per electrode-session
+STATE_LOBES = ("frontal",)   # 4D waveforms: the largest partial r (4C)
 MIN_PAIR_EVENTS, DLAT_BIN_MS = 20, 25   # 3C: events per electrode pair, latency-difference bins
 
 
@@ -171,6 +176,9 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                     held_lat = np.nanmean(latency[:, held], 1)
                     el_masks["held_lat"] = halves(held_lat)
                     el_masks["prev_lat"] = previous_in_list(held_lat, events)
+                    if s == 0:   # 4D waveforms: events by late-ISI power at the other half, and their previous words
+                        el_masks["state"] = halves(np.nanmean(late_isi[:, held], 1), ("low", "high"))
+                        el_masks["state_prev"] = {k: previous_value(m.astype(float), events, -1) == 1 for k, m in el_masks["state"].items()}
                 for split, cond_masks in el_masks.items():
                     if split == "isi_q" and lobe[c] != "occipital":
                         continue
@@ -362,12 +370,32 @@ def main() -> None:
     for k, stats in zip(("isi", "prev"), state_stats.values()):
         stats.to_csv(join(tab_dir, f"state_{k}_stats.csv"), index=False)
         print("state", k); print(stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
-    fig, ax = plt.subplots(figsize=(6.5, 2.6), layout="constrained")
+    fig, ax = plt.subplots(figsize=(4.8, 3.2), layout="constrained")
     fc.roi_dot_panel(ax, state_stats, "r with the response")
     ax.set_ylim(0, ax.get_ylim()[1] * 1.08)   # room for the stars
-    ax.get_legend().remove(); fig.legend(*ax.get_legend_handles_labels(), loc="outside right center")
-    fc.legible(fig, 6.5 * 0.8)
+    ax.get_legend().remove(); fig.legend(*ax.get_legend_handles_labels(), ncol=3, loc="outside upper center")
+    fc.legible(fig, 6.5 * 0.43)   # printed next to 4D
     fig.savefig(join(out, "prestimulus_state.png")); plt.close(fig)
+    # 4D waveforms: the word (left) and its previous word (right) by late-ISI power at the other half; one row per region
+    fig, axes = plt.subplots(len(STATE_LOBES), 2, figsize=(6.5, 3.2 * len(STATE_LOBES)), width_ratios=(1.7, 1),
+                             sharey="row", layout="constrained", squeeze=False)
+    for row, lb in zip(axes, STATE_LOBES):
+        for ax, (split, period) in zip(row, (("state", "both"), ("state_prev", "post"))):
+            for cond, color in (("high", "C3"), ("low", "C0")):
+                curves = np.stack(subj_curves.loc[(split, lb, cond), "curve"].to_list())
+                mu, se = curves.mean(0), curves.std(0, ddof=1) / np.sqrt(len(curves))
+                ax.plot(times[period], mu, color=color, label=cond); ax.fill_between(times[period], mu - se, mu + se, color=color, alpha=0.2, lw=0)
+            ax.axhline(0, color="0.5", lw=0.6); ax.axvline(0, color="0.5", lw=0.8, ls="--")
+            if period == "both":
+                ax.axvspan(-100, 0, color="w", zorder=3); ax.axvspan(*STATE_MS, color="0.9", zorder=0)
+            ax.set_xlim(-700 if period == "both" else 0, 600 if period == "both" else 1000)
+            ax.set_title(f"{lb.capitalize()}, {'current' if split == 'state' else 'previous'} word", color=fc.LOBE_COLORS[lb])
+        row[0].set_ylabel(YLAB)
+    for ax in axes[-1]:
+        ax.set_xlabel("Time from word onset (ms)")
+    axes[0, -1].legend(title="Late-ISI power")
+    fc.legible(fig, 6.5 * 0.55)
+    fig.savefig(join(out, "prestimulus_state_waveforms.png")); plt.close(fig)
 
     # 3B: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
     # r ~ latency difference + MNI distance, slopes t vs 0

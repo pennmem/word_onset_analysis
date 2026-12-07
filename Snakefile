@@ -39,6 +39,7 @@ PROPOSAL = {"regions_power_latency": "timing/regions_power_latency.png",        
             "connectivity_latency": "timing/connectivity_latency.png",                       # 3B
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 4A
             "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 4B
+            "prestimulus_state_waveforms": "timing/prestimulus_state_waveforms.png",                             # 4D waveforms
             "prestimulus_state": "timing/prestimulus_state.png",                             # 4C
             "fig4a_word_contrasts": "timing/word_contrasts.png",                             # S5
             "fig4b_recall_model": "recall/recall_model.png",                                 # 5

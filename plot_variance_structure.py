@@ -33,7 +33,9 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
   6. --recall (proposal Fig. 4; responsive electrodes): recall predicted per region (mixed_models.R predict; logistic, DeHaan's 10 task
      terms) from the event's high-gamma power, its latency, the ISI length before it and the previous event's power,
      then the same plus word length and frequency (English sessions); every predictor z-scored within session and
-     region (log-odds per SD). ISI power is left out: it carries the previous event's offset response.
+     region (log-odds per SD). ISI power is left out: it carries the previous event's offset response. Corrected for
+     measurement noise: power and latency estimates (and SEs) over the square root of their split-half reliability
+     (recall_reliability; Spearman's correction: log-odds per SD of the region's state).
 -> figures/variance_structure/*.png (tables and model fits: results/variance_structure/)
 
     python plot_variance_structure.py [--from-csv] [--refit] [--cores C] [--max-electrodes M]
@@ -286,21 +288,77 @@ def recall_model_table(tdir: str) -> None:
     print(table.groupby("lobe").agg(rows=("recalled", "size"), subjects=("subject", "nunique")).to_string())
 
 
+def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
+    """6. Reliability of the recall predictors (region means over responsive electrodes): per session x lobe
+    (>= 2 electrodes), electrodes split into random halves (seed 0), serial-position and list means out; r between the
+    halves' event power, latency (mean of the electrodes' latencies, the predictor) and region latency (the half's mean
+    curve against the mean of its electrodes' templates). Per lobe: mean r over subjects, Spearman-Brown to the whole
+    region (rel)."""
+    templates, rng, rows = electrode_templates(save_root), np.random.default_rng(0), []
+    for pkls, usable in usable_sessions(save_root):
+        p = pkls["high_gamma"]; sub = str(p["sid"][0])
+        task = session_events(p)[["serialpos", "trial"]].to_numpy()
+        lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
+        curves, t = response(p); curves[~usable] = np.nan
+        power = np.where(usable, power_response(p), np.nan)
+        latency, tmp = np.full(power.shape, np.nan), {}
+        for c in np.flatnonzero(responsive(p) & (lobe != None) & (usable.sum(0) >= 20)):  # noqa: E711
+            tmp[c] = templates.get(f"{sub}|{p['labels'][c]}")
+            latency[usable[:, c], c] = xcorr_latency(curves[usable[:, c], c], t, tmp=tmp[c])[0]
+        for lb in sorted(set(lobe[list(tmp)])):   # sorted: the same random halves on every run
+            els = [c for c in tmp if lobe[c] == lb and np.isfinite(latency[:, c]).any()]
+            if len(els) < 2:
+                continue
+            halves = {}
+            for h, cs in enumerate(np.array_split(rng.permutation(els), 2)):
+                with np.errstate(all="ignore"):
+                    curve = np.nanmean(curves[:, cs], 1); ok = np.isfinite(curve).all(1)
+                    region = np.full(len(curve), np.nan)
+                    region[ok] = xcorr_latency(curve[ok], t, tmp=np.mean([tmp[c] for c in cs], 0))[0]
+                    halves[h] = pd.DataFrame({"event_power": np.nanmean(power[:, cs], 1), "latency": np.nanmean(latency[:, cs], 1),
+                                              "region_latency": region, "sp": task[:, 0], "list": task[:, 1]})
+            for m in ("event_power", "latency", "region_latency"):
+                a, b = (d[m] - d.groupby("sp")[m].transform("mean") for d in (halves[0], halves[1]))
+                a, b = (v - v.groupby(halves[0]["list"]).transform("mean") for v in (a, b))
+                ok = a.notna() & b.notna()
+                if ok.sum() >= 50:
+                    rows.append({"subject": sub, "lobe": lb, "measure": m, "r": np.corrcoef(a[ok], b[ok])[0, 1]})
+    per_subject = pd.DataFrame(rows).groupby(["lobe", "measure", "subject"])["r"].mean()
+    out = per_subject.groupby(["lobe", "measure"]).agg(r_half="mean", sem_half="sem", n_subjects="size").reset_index()
+    return out.assign(rel=lambda d: 2 * d["r_half"] / (1 + d["r_half"]),   # SEM through Spearman-Brown (delta method)
+                      rel_sem=lambda d: d["sem_half"] * 2 / (1 + d["r_half"]) ** 2)
+
+
 def recall_model_figure(tdir: str, out_dir: str) -> None:
-    """6. Fig. 5 (recall_model.png): log-odds of recall per SD of each predictor of the brain model (word identity and task
-    controlling for the item and task terms), per region (estimate +/- SE); Wald z, BH-FDR over regions. The word model
-    (+ word length and frequency) is a supplement check, in recall_model_stats.csv."""
+    """6. Fig. 6 (recall_model.png): A, log-odds of recall per SD of each predictor of the brain model (word identity and
+    task controlling for the item and task terms), per region, corrected for measurement noise (estimate +/- SE over
+    the square root of the reliability; Wald z on the observed estimate, BH-FDR over regions); B, the reliability of power and latency
+    (mean +/- SEM over subjects). The word model (+ word length and frequency) is a supplement check, in
+    recall_model_stats.csv."""
     fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
     fixed["p"] = 2 * tdist.sf(np.abs(fixed["est"] / fixed["se"]), np.inf)
     fixed["q"] = fixed.groupby(["model", "term"])["p"].transform(lambda p: multipletests(p, method="fdr_bh")[1])
     fixed = fixed.assign(roi="B-" + fixed["lobe"], mean=fixed["est"], sem=fixed["se"])
+    rel = pd.read_csv(join(tdir, "recall_reliability.csv")).set_index(["lobe", "measure"])["rel"]   # measurement noise
+    fixed["rel"] = [rel.get((lb, {"prev_power": "event_power"}.get(k, k)), 1.0) for lb, k in zip(fixed["lobe"], fixed["term"])]
+    fixed = fixed.assign(est_corrected=fixed["est"] / np.sqrt(fixed["rel"]), se_corrected=fixed["se"] / np.sqrt(fixed["rel"]))   # per SD of the region's state
     fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
-    fig, ax = plt.subplots(figsize=(6.5, 3.0), layout="constrained")
-    fc.roi_dot_panel(ax, {PREDICTORS[k]: fixed[(fixed["model"] == "brain") & (fixed["term"] == k)]
-                          for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
-    ax.legend(ncol=6, loc="lower center", bbox_to_anchor=(0.5, 1.0), handletextpad=0.1, columnspacing=0.8)
+    reliability = pd.read_csv(join(tdir, "recall_reliability.csv")).assign(roi=lambda d: "B-" + d["lobe"], mean=lambda d: d["rel"],
+                                                                          sem=lambda d: d["rel_sem"], q=np.nan)
+    fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.0), width_ratios=(2.4, 1), layout="constrained")
+    brain = fixed[fixed["model"] == "brain"].assign(mean=lambda d: d["est_corrected"], sem=lambda d: d["se_corrected"])
+    fc.roi_dot_panel(axes[0], {PREDICTORS[k]: brain[brain["term"] == k] for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
+    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency")}, "Reliability")
+    axes[1].set_ylim(0, 1)
+    handles, labels = axes[0].get_legend_handles_labels()
+    for ax in axes:
+        ax.get_legend().remove()
+    fig.legend(handles, labels, ncol=6, loc="outside upper center", handletextpad=0.1, columnspacing=0.8)
     fc.legible(fig, 6.5)
+    for k, ax in enumerate(axes):   # panel letters as the proposal's \panel (after legible)
+        ax.text(-0.12, 1.02, "AB"[k], transform=ax.transAxes, fontsize=14.4 * fig.get_figwidth() / 6.5, family="cmb10",
+                ha="right", va="bottom")
     fig.savefig(join(out_dir, "recall_model.png")); plt.close(fig)
 
 
@@ -466,6 +524,8 @@ def main() -> None:
             pd.DataFrame(electrode_rows).to_csv(join(tdir, "electrode_sessions.csv"), index=False)
     if args.recall and (args.refit or not os.path.exists(join(tdir, "recall_model.csv"))):
         recall_model_table(tdir)
+    if args.recall and not os.path.exists(join(tdir, "recall_reliability.csv")):
+        recall_reliability(save_root, lobe_of).to_csv(join(tdir, "recall_reliability.csv"), index=False)
     for mode, out in ((("single", "components_single.csv"),) if args.single else
                       (("recall", "recall_phat.csv"), ("predict", "recall_model_fixed.csv")) if args.recall else
                       (("variance", "components.csv"),)):

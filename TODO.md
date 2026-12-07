@@ -1,6 +1,8 @@
 # On hold / to do
 
 ## On hold
+- **Fig. 5C step at the late-ISI window (2026-12-07).** The other half's curves step up/down exactly at -300 ms: expected from sorting on that window, but halves can hold adjacent bipolar pairs sharing a contact (shared noise). Check: drop held electrodes sharing a contact with the sorted one.
+- **Recall measurement-noise correction (2026-12-07).** One reliability per region (subjects with more electrodes have more reliable means, so their correction is too large); the reliability's own uncertainty is not in the SEs (bootstrap over subjects if asked); limbic latency reliability 0.15, so its corrected +0.17 rests on a noisy reliability; per-coefficient division assumes uncorrelated noise between predictors (cross r between halves 0.01-0.02).
 - **50 Hz harmonic notches (2026-11-20).** `helper.notch_filter` notches 100 and 150 Hz (50 Hz-mains harmonics,
   for Freiburg sites) in every subject, but none of the 361 analysed subjects is from Freiburg: all are 60 Hz US
   sites. Removes 4 Hz at the centre of the 70-150 Hz band for nothing. Fixed in code 2026-12-01 (each subject's own mains

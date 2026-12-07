@@ -12,7 +12,7 @@
   example   one responsive electrode (plot_latency.responsive; default: the occipital
             electrode with the largest Cohen's d among sessions with >= 200 trials):
             event-mean high-gamma power (/ word-off mean), 95% CI (t-based), word off and word on
-            shaded.
+            shaded; dashed: the electrode's cross-correlation latency (as the site map).
 
 Electrode table cached to <out-dir>/electrodes.csv (--refresh rebuilds it).
 
@@ -85,8 +85,8 @@ def coverage(ax_fig: plt.Figure, el: pd.DataFrame, path: str) -> None:
     handles = [plt.Line2D([], [], ls="", marker="o", color=fc.LOBE_COLORS[lobe],
                           label=f"{lobe.capitalize()} ({el.loc[el.lobe == lobe, 'sub'].nunique()} subj., "
                                 f"{(el.lobe == lobe).sum():,} el.)") for lobe in fc.LOBES]
-    ax_fig.legend(handles=handles, loc="lower center", ncol=2, markerscale=1.5, columnspacing=1,
-                  bbox_to_anchor=(0.5, -0.16))
+    ax_fig.legend(handles=handles, loc="upper center", ncol=2, markerscale=1.5, columnspacing=1,
+                  bbox_to_anchor=(0.5, 0.02))   # below the brains
     fc.legible(ax_fig, 6.5 * 0.65)   # printed width (in): draft2 Fig. 1B
     ax_fig.savefig(f"{path}.png")
     print(f"[coverage] {len(el):,} electrodes, {el['sub'].nunique()} subjects; not drawn (> {MAX_OUTSIDE_MM} mm "
@@ -120,6 +120,8 @@ def surface_map(el: pd.DataFrame, column: str, label: str, path: str, cmap: str 
                                vmin=vmin, vmax=vmax, axes=ax, darkness=0.5, colorbar=False)
         ax.set_box_aspect(None, zoom=1.4)
     axes[1].set(xlim=(-70, 70), ylim=(-105, 70), zlim=(-50, 80)); axes[1].view_init(elev=90, azim=-90)   # front up, left on the left
+    for x, side in ((0.41, "L"), (0.59, "R")):   # as the glass brain (coverage)
+        fig.text(x, 0.97, side, ha="center", va="top")
     fig.subplots_adjust(left=0, right=1, top=1, bottom=0.22, wspace=0)
     colorbar = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(vmin, vmax), cmap), cax=fig.add_axes([0.3, 0.14, 0.4, 0.04]),
                             orientation="horizontal")
@@ -142,7 +144,7 @@ def site_table(el: pd.DataFrame) -> pd.DataFrame:
     return sites
 
 
-def example(el: pd.DataFrame, files: dict, pick: list | None, path: str) -> None:
+def example(el: pd.DataFrame, files: dict, pick: list | None, path: str, lat: pd.DataFrame) -> None:
     if pick:
         row = el[(el["file"].str.startswith(pick[0] + "_")) & (el["label"] == pick[1])].iloc[0]
     else:
@@ -166,7 +168,10 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str) -> None
         ax.plot(times, mean, color="k", lw=1.2)
     ax.axhline(base, color="0.4", lw=0.8, ls=":")
     ax.axvline(0, color="k", lw=0.8)
+    latency = lat.set_index(["sub", "label"])["lat"].get((row["sub"], row["label"]), np.nan)   # the electrode's (site map 1D)
+    ax.axvline(latency, color="C3", lw=1, ls="--")
     ylim = ax.get_ylim()
+    ax.text(latency + 25, ylim[0] + 0.75 * (ylim[1] - ylim[0]), f"Latency\n{latency:.0f} ms", color="C3", ha="left", va="top")
     ax.text(-400, ylim[1], "Word off", ha="center", va="top")
     ax.text(300, ylim[1], "Word on", ha="center", va="top")
     ax.set_ylim(ylim)
@@ -195,7 +200,7 @@ def main() -> None:
     lat[["sub", "label"]] = lat["el"].str.split("|", n=1, expand=True)
     surface_map(sites.merge(lat[["sub", "label", "lat"]], on=["sub", "label"]), "lat", "High-gamma latency (ms)",
                 join(args.out_dir, "site_latency"), cmap="Reds_r")   # early = most intense
-    example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"))
+    example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"), lat)
 
 
 if __name__ == "__main__":
