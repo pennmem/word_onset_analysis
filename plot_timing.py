@@ -37,9 +37,11 @@ from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, SME_MEASURES, ele
 #     half 1 = the benchmark)
 #   held_lat: session median of the event's latency at the other half of the electrode's region
 #   prev_lat: list median of that latency on the previous word of the list (does an event's delay persist? text only)
+#   category: catFR word with the previous word's category (related) or another (unrelated; catFR pairs: every even
+#     serial position is related); parity: the same positions in the other sessions (no categories), the control
 #   length, frequency: session median of the word's letters / SUBTLEX-US frequency, English sessions (S5)
 SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",),
-          "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",)}
+          "prev_lat": ("post",), "region": ("post",), "category": ("both",), "parity": ("both",), "length": ("post",), "frequency": ("post",)}
 WORD_SPLITS = {"length": ("long", "short"), "frequency": ("rare", "frequent")}   # S5: a - b
 SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # S3, 3A: a - b
                "prev_lat": ("late", "early")}
@@ -54,6 +56,8 @@ WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "b
          ("subregion_waveforms", "region", fc.LOBES, None, "post", (False,) * 6, "Subjects", 6.5)]                     # S2
 YLAB = "High-gamma power\n(Cohen's d units)"
 S2_MIN_SUBJECTS = 20   # subregions drawn in S2 (descriptive; tests keep fc.MIN_SUBJECTS_ROI)
+CATEGORY_SPLITS = {"category": "catFR", "parity": "FR\n(even − odd)"}   # 5C: related - unrelated
+ANTICIPATION_MS = (-300, -100)   # late ISI, after the previous word's offset tail (S4): related vs unrelated before the word
 MIN_PAIR_EVENTS, DLAT_BIN_MS = 20, 25   # 3C: events per electrode pair, latency-difference bins
 
 
@@ -76,12 +80,17 @@ def halves(v: np.ndarray, names: tuple[str, str] = ("early", "late")) -> dict:
     return {names[0]: v < np.nanmedian(v), names[1]: v > np.nanmedian(v)}
 
 
+def previous_value(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> np.ndarray:
+    """v of the word k serial positions earlier in the same list (NaN where there is none)."""
+    pos = pd.Series(np.arange(len(events)), index=pd.MultiIndex.from_arrays([events["trial"], events["serialpos"]]))
+    i = pos[~pos.index.duplicated()].reindex(pd.MultiIndex.from_arrays([events["trial"], events["serialpos"] - k])).to_numpy()
+    return np.where(np.isfinite(i), v[np.nan_to_num(i).astype(int)], np.nan)
+
+
 def previous_in_list(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> dict:
     """Halves of the events by v of the word k serial positions earlier in the same list, split at each list's median
     (drift across lists and sessions does not sort)."""
-    pos = pd.Series(np.arange(len(events)), index=pd.MultiIndex.from_arrays([events["trial"], events["serialpos"]]))
-    i = pos[~pos.index.duplicated()].reindex(pd.MultiIndex.from_arrays([events["trial"], events["serialpos"] - k])).to_numpy()
-    prev = np.where(np.isfinite(i), v[np.nan_to_num(i).astype(int)], np.nan)
+    prev = previous_value(v, events, k)
     median = pd.Series(prev).groupby(events["trial"].to_numpy()).transform("median").to_numpy()
     return {"early": prev < median, "late": prev > median}
 
@@ -123,6 +132,16 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
         masks = {"isi": {"long": isi > np.nanmedian(isi), "short": isi < np.nanmedian(isi)}}
         if np.isfinite(isi).sum() >= 40:
             masks["isi_q"] = quartiles(isi)
+        has_prev = in_task & np.isfinite(previous_value(events["serialpos"].to_numpy(float), events))
+        if "cat" in str(events["experiment"].iloc[0]):
+            category = events["category"].to_numpy(object)
+            related = category == previous_value(category, events)
+            masks["category"] = {"related": has_prev & related, "unrelated": has_prev & ~related}
+        else:
+            even = events["serialpos"].to_numpy() % 2 == 0
+            masks["parity"] = {"related": has_prev & even, "unrelated": has_prev & ~even}
+        t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
+        late_isi = (t_pre >= ANTICIPATION_MS[0]) & (t_pre < ANTICIPATION_MS[1])
         norms = word_norms(events["item_name"] if "item_name" in events else events["item"]).reindex(
             (events["item_name"] if "item_name" in events else events["item"]).to_numpy())
         if norms["frequency"].notna().mean() >= ENGLISH_SHARE:
@@ -164,8 +183,8 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                         rows.append({"sub": str(p["sid"][0]), "el": f"{p['sid'][0]}|{p['labels'][c]}", "lobe": lobe[c],
                                      "split": split, "cond": cond, "isi": np.nanmean(isi[mask]), "wide": wide, "curve": curve,
                                      "power": np.nanmean(power[mask, c]), "el_lat": el_lat[c],
-                                     "cond_lat": np.nanmean(latency[mask, c]), "seed": s})
-    t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
+                                     "cond_lat": np.nanmean(latency[mask, c]), "late_isi": np.nanmean(x_pre[mask, c][:, late_isi]),
+                                     "seed": s})
     return (pd.DataFrame(rows), {"pre": t_pre, "post": t, "both": np.r_[t_pre, t]}, (np.concatenate(isis), np.array(medians)),
             seed_sums, pd.DataFrame(pairs))
 
@@ -312,6 +331,22 @@ def main() -> None:
         fc.roi_dot_panel(ax, {CONTRASTS[k]: stats for k, stats in word_stats.items()}, ylabel); ax.get_legend().remove()
     fc.legible(fig, 6.5)   # printed width in the proposal (in)
     fig.savefig(join(out, "word_contrasts.png"), dpi=200); plt.close(fig)
+    # 5C: a word related to the previous one (catFR pairs) vs not, before (late ISI) and after the word; FR positions as
+    # the control
+    fig, axes = plt.subplots(1, 3, figsize=(6.5, 2.8), layout="constrained")
+    for ax, measure, ylabel in ((axes[0], "late_isi", "Late ISI power, related −\nunrelated (Cohen's d units)"),
+                                (axes[1], "power", "Power, related −\nunrelated (Cohen's d units)"),
+                                (axes[2], "lat", "Latency, related −\nunrelated (ms)")):
+        cat_stats = {label: fc.roi_stats(contrast(d, k, "related", "unrelated", measure, times["post"]), measure)
+                     for k, label in CATEGORY_SPLITS.items()}
+        for k, stats in zip(CATEGORY_SPLITS, cat_stats.values()):
+            stats.to_csv(join(tab_dir, f"{k}_{measure}_stats.csv"), index=False)
+            print(k, measure); print(stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
+        fc.roi_dot_panel(ax, cat_stats, ylabel)
+        ax.get_legend().remove()
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside right center", frameon=False)
+    fc.legible(fig, 6.5)
+    fig.savefig(join(out, "category_contrasts.png"), dpi=200); plt.close(fig)
     for design, wide in (("standard", False), ("wide", True)):   # ISI check: is either design driving 4B?
         for measure in ("power", "lat"):
             design_stats = fc.roi_stats(contrast(d[d["wide"] == wide], "isi", "long", "short", measure, times["post"]), measure)

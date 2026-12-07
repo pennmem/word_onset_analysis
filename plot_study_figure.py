@@ -193,7 +193,7 @@ def main() -> None:
     lat = pd.read_csv(fc.table_path(join(dirname(args.out_dir), "timing", "electrode_latency.csv")))   # plot_timing
     lat[["sub", "label"]] = lat["el"].str.split("|", n=1, expand=True)
     surface_map(sites.merge(lat[["sub", "label", "lat"]], on=["sub", "label"]), "lat", "High-gamma latency (ms)",
-                join(args.out_dir, "site_latency"), cmap="viridis")
+                join(args.out_dir, "site_latency"), cmap="Purples_r")   # early = most intense
     example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"))
 
 
