@@ -5,13 +5,14 @@
             pairs with no lobe in grey. Legend gives subjects / electrodes per lobe (all
             pairs); pairs > MAX_OUTSIDE_MM outside the MNI152 brain mask (failed MNI
             registration; labels are native-space, so analyses are unaffected) not drawn.
-  sites     the pairs with a lobe, blue-white-red: site_power = high-gamma Cohen's d (Δ word, mean over
-            sessions; 1C). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
+  sites     the pairs with a lobe, smoothed on the cortical surface (surface_map): site_power =
+            high-gamma Cohen's d (Δ word, mean over sessions; 1C); site_latency = responsive pairs' mean
+            cross-correlation latency (plot_timing's electrode_latency.csv; 1D). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
             way; the direction a pair has in more than half its sessions, else none).
   example   one responsive electrode (plot_latency.responsive; default: the occipital
             electrode with the largest Cohen's d among sessions with >= 200 trials):
             event-mean high-gamma power (/ word-off mean), 95% CI (t-based), word off and word on
-            shaded, half-maximum latency marked (plot_latency.half_max).
+            shaded.
 
 Electrode table cached to <out-dir>/electrodes.csv (--refresh rebuilds it).
 
@@ -20,20 +21,22 @@ Electrode table cached to <out-dir>/electrodes.csv (--refresh rebuilds it).
 from __future__ import annotations
 
 import os
-from os.path import join
+from os.path import dirname, join
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from nilearn import plotting
+from nilearn import datasets, plotting, surface
+from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
 import fc_comparison_functions as fc
 from compute import power_dir
-from plot_latency import half_max, response, responsive
+from plot_latency import responsive
 
 MIN_TRIALS_EXAMPLE = 200
 MAX_OUTSIDE_MM = 10
+SMOOTH_MM, MIN_WEIGHT = 10, 3   # site maps: Gaussian kernel SD (mm); minimum summed kernel weight per vertex (~electrodes)
 
 
 def electrode_table(files: list) -> pd.DataFrame:
@@ -89,16 +92,39 @@ def coverage(ax_fig: plt.Figure, el: pd.DataFrame, path: str) -> None:
           f"outside the brain): {outside.sum()} from {el.loc[outside, 'sub'].nunique()} subjects -> {path}.png")
 
 
-def heatmap(ax_fig: plt.Figure, el: pd.DataFrame, column: str, label: str, path: str) -> None:
-    """One value per pair on a glass brain, blue-white-red around 0 (limits: 98th percentile of |value|), the largest
-    |value| drawn on top."""
-    el = el.dropna(subset=[column]).sort_values(column, key=np.abs).reset_index(drop=True)
-    norm = plt.Normalize(*np.array([-1, 1]) * np.percentile(el[column].abs(), 98))
-    glass_brain(ax_fig, el, [(np.ones(len(el), bool), plt.cm.RdBu_r(norm(el[column])), 0.6, 0.8)])
-    colorbar = ax_fig.colorbar(plt.cm.ScalarMappable(norm, "RdBu_r"), ax=ax_fig.axes, orientation="horizontal",
-                               fraction=0.04, pad=0.02, aspect=40, shrink=0.35)
-    colorbar.set_label(label, fontsize=11)
-    ax_fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight")
+def surface_map(el: pd.DataFrame, column: str, label: str, path: str, cmap: str = "RdBu_r") -> None:
+    """Electrode values on the fsaverage5 pial surface, each electrode on its own hemisphere: per vertex, the
+    Gaussian-weighted mean (SD SMOOTH_MM) of the electrodes within 3 SD, blank where their summed weight < MIN_WEIGHT.
+    Left, top, right views (as the glass brain); blue-white-red around 0 (98th percentile of |value|), any other cmap:
+    2nd-98th percentile."""
+    el = el.dropna(subset=["x", "y", "z", column])
+    el = el[~outside_brain(el[["x", "y", "z"]].to_numpy(float))]
+    fs = datasets.fetch_surf_fsaverage("fsaverage5")
+    values = {}
+    for hemi, side in (("left", el["x"] < 0), ("right", el["x"] >= 0)):
+        vertices, _ = surface.load_surf_mesh(fs[f"pial_{hemi}"])
+        near = cKDTree(vertices).sparse_distance_matrix(cKDTree(el.loc[side, ["x", "y", "z"]].to_numpy(float)),
+                                                        3 * SMOOTH_MM, output_type="coo_matrix")
+        w = np.exp(-near.data ** 2 / (2 * SMOOTH_MM ** 2))
+        total = np.bincount(near.row, w, len(vertices))
+        values[hemi] = np.bincount(near.row, w * el.loc[side, column].to_numpy(float)[near.col], len(vertices)) / np.maximum(total, 1e-12)
+        values[hemi][total < MIN_WEIGHT] = np.nan
+    both = np.r_[values["left"], values["right"]]
+    lim = np.nanpercentile(np.abs(both), 98) if cmap == "RdBu_r" else None
+    vmin, vmax = (-lim, lim) if lim else np.nanpercentile(both, [2, 98])
+    fig, axes = plt.subplots(1, 3, figsize=(6.5, 2.3), subplot_kw={"projection": "3d"})
+    for ax, hemis, view in ((axes[0], ["left"], "lateral"), (axes[1], ["left", "right"], "dorsal"), (axes[2], ["right"], "lateral")):
+        for hemi in hemis:
+            plotting.plot_surf(fs[f"pial_{hemi}"], values[hemi], bg_map=fs[f"sulc_{hemi}"], hemi=hemi, view=view, cmap=cmap,
+                               vmin=vmin, vmax=vmax, axes=ax, darkness=0.5, colorbar=False)
+        ax.set_box_aspect(None, zoom=1.4)
+    axes[1].set(xlim=(-70, 70), ylim=(-105, 70), zlim=(-50, 80)); axes[1].view_init(elev=90, azim=-90)   # front up, left on the left
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0.22, wspace=0)
+    colorbar = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(vmin, vmax), cmap), cax=fig.add_axes([0.3, 0.14, 0.4, 0.04]),
+                            orientation="horizontal")
+    colorbar.set_label(label)
+    fc.legible(fig, 6.5 * 0.49)   # printed width in the proposal (in)
+    fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight"); plt.close(fig)
 
 
 def site_table(el: pd.DataFrame) -> pd.DataFrame:
@@ -128,8 +154,6 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str) -> None
     off = np.asarray(p["env_lo"], float)[:, ch]
     t_on = p["env_hi_t0_ms"] + step * (np.arange(on.shape[-1]) + 0.5)
     t_off = p["env_lo_t0_ms"] + step * (np.arange(off.shape[-1]) + 0.5)
-    x, t = response(p)
-    lat, peak = half_max(np.nanmean(x[:, ch], 0), t)
     base = np.nanmean(off)
 
     fig, ax = plt.subplots(figsize=(3.6, 2.8))
@@ -142,17 +166,14 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str) -> None
     ax.axhline(base, color="0.4", lw=0.8, ls=":")
     ax.axvline(0, color="k", lw=0.8)
     ylim = ax.get_ylim()
-    ax.plot([0, lat], [base + peak / 2] * 2, color="tab:red", lw=0.8, ls="--")
-    ax.plot([lat, lat], [ylim[0], base + peak / 2], color="tab:red", lw=0.8, ls="--")
     ax.text(-400, ylim[1], "Word off", ha="center", va="top", fontsize=10)
     ax.text(300, ylim[1], "Word on", ha="center", va="top", fontsize=10)
-    ax.text(-10, base + peak / 2, f"half-max\n{lat:.0f} ms", color="tab:red", fontsize=9, ha="right", va="center")
     ax.set_ylim(ylim)
     ax.set(xlabel="Time from word onset (ms)", ylabel="Normalized high-gamma power", xlim=(-700, 1000))
     ax.spines[["top", "right"]].set_visible(False)
     fig.savefig(f"{path}.png", dpi=300, bbox_inches="tight")
     print(f"[example] {row['file']} {row['label']} ({p['reg_full'][ch]}), d = {row['cohens_d']:.2f}, "
-          f"{len(on)} trials, half-max {lat:.0f} ms -> {path}.png")
+          f"{len(on)} trials -> {path}.png")
 
 
 def main() -> None:
@@ -168,7 +189,11 @@ def main() -> None:
     el["lobe"] = el["lobe"].fillna("")
     coverage(plt.figure(figsize=(9, 3.2)), el, join(args.out_dir, "coverage"))
     sites = site_table(el)
-    heatmap(plt.figure(figsize=(9, 3.2)), sites, "d", "High-gamma power, Δ word (Cohen's d)", join(args.out_dir, "site_power"))
+    surface_map(sites, "d", "High-gamma power, Δ word (Cohen's d)", join(args.out_dir, "site_power"))
+    lat = pd.read_csv(fc.table_path(join(dirname(args.out_dir), "timing", "electrode_latency.csv")))   # plot_timing
+    lat[["sub", "label"]] = lat["el"].str.split("|", n=1, expand=True)
+    surface_map(sites.merge(lat[["sub", "label", "lat"]], on=["sub", "label"]), "lat", "High-gamma latency (ms)",
+                join(args.out_dir, "site_latency"), cmap="viridis")
     example(el, {f.name: f for f in files}, args.example, join(args.out_dir, "example_response"))
 
 

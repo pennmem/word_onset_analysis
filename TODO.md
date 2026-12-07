@@ -56,6 +56,7 @@
 
 ## Proposal (variability of the word response): to confirm
 - Rerun with the 0-600 ms latency (2026-12-03 window change): 2B latency variance fits (6) and the 5B recall model; text numbers for both after.
+- Fig. 2A occipital high-gamma (2026-12-04 every-electrode fit): (1|region) variance 8.56 (85% share) vs subregion means 0.09-0.69 d (5 subregions); a failed fit. Refit occipital high gamma before using 2A; other power fits have region shares <= 0.008.
 - Fig. 1C: a few responsive electrodes have a mean latency near or below 0 ms (template half-max + a lag down to -200 ms); likely weak responses where the cross-correlation is unreliable. Check before the paper (e.g. drop electrodes whose average curve peaks below a threshold).
 - Fig. 3B (connectivity vs latency difference, zero lag): with lags allowed, the best lag did not follow the latency difference (Spearman 0.03): shared fluctuation, not a delayed copy; word it so in the paper.
 - Fig. 3B (large - small latency): with the 0-600 ms window-mean sort, frontal -16 / parietal -23 ms; sorted by the peak of the other half (2026-12-03) no region differs (|lag| <= 10 ms). The window mean counted late, long responses as small, so the earlier effect is likely that artifact. Decide whether a null panel earns its place in Fig. 3.

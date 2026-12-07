@@ -1,0 +1,302 @@
+\documentclass[10pt,twocolumn]{article}  % JNeurosci published-article look
+\usepackage{jneurosci}
+\bibliographystyle{jneurosci-etal}  % jneurosci.bst for full author lists
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage{pxfonts}
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else  % XeTeX (tectonic): Palatino clone with Unicode support
+  \usepackage{fontspec}
+  \setmainfont{texgyrepagella}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+    ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+  \setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+    ItalicFont=*-italic, BoldItalicFont=*-bolditalic, Scale=MatchLowercase]
+  \usepackage{unicode-math}
+  \setmathfont{texgyrepagella-math.otf}
+\fi
+\usepackage{xcolor}
+\usepackage{setspace}
+\usepackage{lineno}
+\usepackage{graphicx}
+\graphicspath{{img/}{paper/img/}{../proposal/img/}}  % paper figures, then the proposal's (results figures are shared)
+\usepackage{float}
+\usepackage{multicol}
+\usepackage{tikz}
+\usetikzlibrary{decorations.pathreplacing}
+\usepackage{ragged2e}
+\usepackage{etoolbox}
+\AtBeginEnvironment{itemize}{\RaggedRight}  % bullet lists left-aligned
+\setlength{\emergencystretch}{1.5em}
+\usepackage[left=0.75in,top=0.8in,right=0.75in,bottom=0.8in,columnsep=0.25in]{geometry}
+\makeatletter  
+\renewcommand\section{\@startsection{section}{1}{\z@}{-10pt plus -2pt minus -1pt}{4pt}{\raggedright\sffamily\bfseries\large}}
+\renewcommand\subsection{\@startsection{subsection}{2}{\z@}{-8pt plus -2pt minus -1pt}{2pt}{\raggedright\sffamily\bfseries\normalsize}}
+\renewcommand\subsubsection{\@startsection{subsubsection}{3}{\z@}{-6pt plus -1pt minus -1pt}{2pt}{\raggedright\sffamily\itshape\normalsize}}
+\makeatother
+\usepackage[font=footnotesize,labelfont=bf,labelsep=period,justification=justified,singlelinecheck=false]{caption}
+\usepackage[colorlinks=true, linkcolor=black, citecolor=black, urlcolor=blue]{hyperref}
+\let\citetext\relax
+\usepackage{natbib}
+\let\cite\citep
+\renewcommand{\bibfont}{\footnotesize}  % small reference list, as in the journal
+\setlength{\bibsep}{1pt}
+\renewcommand{\dbltopfraction}{0.9}  % allow tall full-width figures at the top of a page
+\renewcommand{\dblfloatpagefraction}{0.8}
+\raggedbottom  % no vertical stretching to fill columns
+\renewcommand{\bibsection}{\section*{References}}
+\makeatletter  % JNeurosci title block: left-aligned, spans both columns
+\renewcommand{\maketitle}{\twocolumn[{\begin{flushleft}{\LARGE\bfseries\@title\par}\vspace{8pt}%
+  {\large\bfseries\@author\par}\vspace{3pt}%
+  {\small Department of Psychology, University of Pennsylvania, Philadelphia, Pennsylvania\par}\end{flushleft}\vspace{10pt}%
+  \ifdefined\abstracttext{\small\bfseries\noindent\abstracttext\par}\vspace{16pt}\fi}]}
+\makeatother
+
+\newcommand{\cut}{\textcolor{red}{\textbf{\,[C]}}}  
+\newcommand{\new}[1]{\textcolor{blue}{#1}}  
+\newcommand{\panel}[3]{% \panel{label}{width}{file}
+  \begin{minipage}[t]{#2\linewidth}\vspace{0pt}\textbf{#1}\par\vspace{4pt}\includegraphics[width=\linewidth]{#3}\end{minipage}}
+\newcommand{\panelc}[3]{
+  \begin{minipage}[c]{#2\linewidth}\textbf{#1}\par\vspace{4pt}\includegraphics[width=\linewidth]{#3}\end{minipage}}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+
+\title{Brain state, not the word, sets the neural response to a word}
+\author{Juee Naik, Michael Kahana}
+\date{}
+
+\begin{document}
+\newcommand{\abstracttext}{Studies of free recall describe the average brain response to a presented word, yet single responses vary widely around this average, and what sets a given response is unknown. Recording intracranial EEG in 361 subjects performing delayed free recall, we measured the high-gamma (70--150 Hz) power and latency of every word event relative to the inter-stimulus interval (ISI) before it. Few sites respond on average (6\% of electrodes increase and 1\% decrease, a third of occipital electrodes), and outside occipital cortex responsive sites respond at widely different times. Across events, which word is shown explains at most 1\% of the response's variance and the task at most 3\%; most is unique to an electrode on that event, and the largest structured part is shared by a region's electrodes on that event. Its timing is shared too: a delay at half of the occipital electrodes reappears in temporal, parietal and limbic cortex, and event-by-event connectivity between regions halves from sites with similar latencies to sites 150 ms apart. The response depends on the event before it: it is larger after a long ISI and drifts slowly across a list while its delay resets with each word, and the raised activity before a word is the tail of the previous one rather than anticipation. Controlling for word identity and the task, a larger and a later response predict recall in every region. Single responses to a word vary mainly with ongoing brain state rather than with the word, and this state predicts what is remembered.}
+\maketitle
+
+
+\section*{Introduction}\label{introduction}
+
+\subsection*{The word-onset response in free recall}\label{intro-word-onset}
+Most intracranial EEG (iEEG) studies of free recall contrast words that are later recalled with words that are forgotten (the subsequent memory effect, SME), or study the retrieval period. As both conditions contain a word, this contrast measures how responses differ with later memory but cancels out the response to the word itself. Only a few studies have examined the word-onset response directly. High-gamma (HG) activity after word onset moves from visual cortex to the medial temporal lobe and then to prefrontal cortex \citep[word onset vs.\ baseline;][]{Kucewicz_2019}, and theta, alpha/beta and gamma activity each spread across regions on their own timelines during encoding \citep{Marks_2021}. Broadband HG (70--150 Hz) is a measure of local population spiking \citep{Manning_2009,Ray_2011}, so these studies describe where and when the average response to a word arises.
+
+\subsection*{Timing of visual word processing}\label{intro-timing}
+Reading a word progresses in stages: visual features are extracted within about 100 ms \citep{Thorpe_1996}, the letter string is recognised as a word at about 200 ms \citep{Cohen_2000}, and its meaning is integrated with context by about 400 ms \citep{Kutas_1980}. These stages run from occipital cortex through the left fusiform gyrus \citep{Cohen_2000,Dehaene_2011} to temporal, supramarginal and inferior frontal cortex \citep{Price_2012,Taylor_2013}, with posterior responses preceding anterior ones \citep{Nobre_1994,Allison_1994}. Across a large iEEG cohort, regions activate in a consistent order within single subjects, and connectivity between sites falls with their distance in that order \citep[arithmetic;][]{PinheiroChagas_2024}. These studies describe the order of the average response; whether the timing of a single event is shared or passed on between regions has not been measured.
+
+\subsection*{What sets a single response}\label{intro-single}
+Responses to single events (one presentation of a word) vary widely around the average, and each candidate source of this variation has its own literature. Visual responses shrink after short intervals and recover with longer ones \citep[images after a blank, ECoG;][]{Groen_2022}; activity before a stimulus shapes the evoked response \citep[fMRI;][]{He_2013}; activity drifts with a list's temporal context \citep[recall vs.\ study patterns;][]{Manning_2011}; and a brain-wide encoding state predicts recall \citep[recalled vs.\ not recalled words;][]{Ezzyat_2017}. These factors have not been measured on the same single responses, so their relative weight, and that of the word itself, is unknown.
+
+\subsection*{The present study}\label{intro-present}
+Recording across the brain in 361 subjects performing delayed free recall, we measured every word event's HG response against the ISI before it, and asked (1) what sets the size and timing of the response to an event, (2) whether this depends on the event before it, and (3) whether it predicts recall beyond the word. We propose that the response to an event is set mainly by the brain's ongoing state when the word appears rather than by the word shown, and that this state, not the word, predicts whether the word is remembered.
+
+
+\section*{Methods}\label{methods}
+
+\subsection*{Data and cohort}\label{data-and-cohort}
+We analyzed iEEG recordings from 361 subjects with pharmacoresistant epilepsy (x males, y females; 1007 sessions of FR1, catFR1 and pyFR) who completed a delayed free-recall task while implanted with electrodes for clinical seizure monitoring. On each trial, subjects studied a list of words, completed an arithmetic distractor task (20--25 s of problems of the form ``$A + B + C = ??$'', with $A$, $B$ and $C$ drawn from the integers 1--9), and then recalled aloud as many words as they could during a 30 s retrieval period (45 s in a variant of the task). Lists were drawn from a pool of common English nouns; in catFR1, each list was built from words in a small number of semantic categories. A countdown preceded each list. Each word stayed on screen for 1600 ms and was followed by a blank-screen inter-stimulus interval (ISI) of 750--1000 ms (800--1200 ms in the variant). A session consisted of 12 trials of 12 words (25 trials of 15 words in the variant). Data were collected as part of a multi-site collaboration at Columbia University Medical Center (New York, NY), Dartmouth-Hitchcock Medical Center (Lebanon, NH), Emory University Hospital (Atlanta, GA), the Hospital of the University of Pennsylvania (Philadelphia, PA), the Mayo Clinic (Rochester, MN), the National Institutes of Health (Bethesda, MD), the University of Colorado Anschutz Medical Campus (Aurora, CO), the University of Texas Health Science Center at San Antonio (San Antonio, TX), the University of Texas Southwestern Medical Center (Dallas, TX), and Thomas Jefferson University Hospital (Philadelphia, PA). Electrode type and placement were determined solely by clinical needs. Each site's institutional review board approved the protocol, and all subjects gave informed consent. EEG was recorded at site-specific sampling rates (200--2000 Hz) and aligned to behavioral events using hardware synchronization pulses or online timing messages.
+
+\subsection*{Events and windows}\label{events}
+An event is one presentation of a word. We analyzed events at every serial position but the first, which follows the countdown rather than an ISI, in scored lists, and excluded events more than 10 median absolute deviations from their electrode's median. Every measure used one window, 0--600 ms after word onset (word on), against the ISI before the same word ($-700$ to $-100$ ms, word off; Fig.~\ref{fig:study}A). The word-off window ends 100 ms before onset and, as the shortest ISI is 750 ms, starts at least 50 ms after the previous word left the screen.
+
+\begin{figure*}[!tp]
+\centering
+\begin{minipage}{\linewidth}\textbf{A}\par\vspace{4pt}\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\sffamily\small,
+  box/.style={minimum height=1.1cm, inner sep=1pt, align=center, rounded corners=2pt},
+  word/.style={box, fill=black!85, text=white}, blank/.style={box, fill=black!8, text=black!70},
+  win/.style={minimum height=0.55cm, align=center, font=\sffamily\scriptsize}]
+  % one list: countdown, words with blanks, distractor, recall (x in cm)
+  \node[box, fill=black!25, minimum width=1.6cm] at (0.8,0) {3, 2, 1\\[-1pt]\scriptsize countdown};
+  \node[word, minimum width=2.2cm] at (2.9,0) {\textbf{CHAIR}\\[-1pt]\scriptsize 1600 ms};
+  \node[blank, minimum width=1.4cm] at (4.9,0) {ISI};
+  \node[word, minimum width=2.2cm] at (6.9,0) {\textbf{RIVER}\\[-1pt]\scriptsize 1600 ms};
+  \node[blank, minimum width=1.4cm] at (8.9,0) {ISI};
+  \node at (10.2,0) {\Large\dots};
+  \node[box, fill=black!45, text=white, minimum width=2.8cm] at (12.2,0) {$7+3+5=\,?$\\[-1pt]\scriptsize distractor, 20--25 s};
+  \node[box, draw=black!40, minimum width=3.2cm] at (15.4,0) {Free recall\\[-1pt]\scriptsize 30--45 s};
+  \node[red!70!black, font=\sffamily\scriptsize] at (2.9,0.8) {first word excluded};
+  \draw[decorate, decoration={brace, amplitude=5pt}] (0,1.1) -- (10.6,1.1)
+    node[midway, above=5pt] {Encoding: 12 or 15 words per list};
+  \draw[decorate, decoration={brace, amplitude=5pt}] (10.8,1.1) -- (17,1.1)
+    node[midway, above=5pt] {Distractor and retrieval};
+  % zoom on one blank + word: x = 8 + 0.0065 t (t in ms from word onset)
+  \draw[densely dashed, black!50] (4.2,-0.55) -- (2.475,-2.2) (8.0,-0.55) -- (14.5,-2.2);
+  \fill[black!8] (2.475,-2.2) rectangle (8,-2.65);
+  \fill[black!85] (8,-2.2) rectangle (14.5,-2.65);
+  \node[text=black!70, font=\sffamily\scriptsize] at (5.24,-2.425) {ISI};
+  \node[text=white, font=\sffamily\scriptsize] at (11.25,-2.425) {\textbf{RIVER}};
+  \node[win, fill={rgb,255:red,232;green,180;blue,160}, minimum width=3.9cm] at (5.4,-3.1) {\textbf{Word off}};
+  \node[win, fill={rgb,255:red,168;green,230;blue,184}, minimum width=3.9cm] at (9.95,-3.1) {\textbf{Word on}};
+  \draw[->] (2.3,-3.55) -- (14.8,-3.55) node[right, font=\sffamily\scriptsize] {ms};
+  \foreach \t in {-700,-100,0,600,1000}
+    \draw (8+0.0065*\t,-3.5) -- (8+0.0065*\t,-3.6) node[below, font=\sffamily\scriptsize] {\t};
+  \draw[black!60] (8,-2.2) -- (8,-3.55);
+\end{tikzpicture}}
+\end{minipage}\\[8pt]
+\panelc{B}{0.6}{img/fig1b_coverage.png}\hfill\panelc{C}{0.38}{img/fig1c_example.png}
+\caption{Task and analysis. (A) Free-recall task. Each list began with a countdown, followed by 12 or 15 words, each shown for 1600 ms and separated by a 750--1000 ms blank-screen inter-stimulus interval (ISI; 800--1200 ms in the variant), then an arithmetic distractor and aloud recall. Each word's response (word on, 0--600 ms) was compared with the ISI before it (word off, $-700$ to $-100$ ms). The first word of each list follows the countdown and was excluded. (B) Every analyzed bipolar pair at its MNI location, coloured by region of interest (hemispheres pooled); subjects and electrodes per region in the legend. (C) High-gamma power at an example occipital electrode, divided by its word-off mean (mean and 95\% CI across word events).}
+\label{fig:study}
+\end{figure*}
+
+\subsection*{Preprocessing}\label{preprocessing}
+Recordings were re-referenced to a bipolar montage by subtracting the signals of adjacent contacts \citep{Mercier_2022,Li_2018}. Word-on and word-off clips were loaded separately for each word, each extended by 500 ms of real (not mirrored) data on both sides to absorb filter edge artifacts. Clips were resampled to 500 Hz and filtered for line noise with 4th-order Butterworth band-stop filters ($\pm$2 Hz) at the mains frequency and its harmonic (60 and 120 Hz). The buffers were then removed before any further analysis. We excluded bipolar pairs whose contacts were more than 20 mm apart and channels with flat signals. We excluded whole sessions with a missing or sub-500 Hz sampling rate, and sessions with residual line noise, defined as a spectral peak at a non-notched mains harmonic more than five times the power at neighbouring frequencies (9 sessions).
+
+\subsection*{Electrode localization}\label{electrode-localization}
+Electrode contacts were localized with the lab's standard pipeline. Each subject's pre-implant T1-weighted MRI was segmented and parcellated with FreeSurfer \citep{Fischl_2002,Fischl_2004,Desikan_2006}, and the post-implant CT was co-registered to it using Advanced Normalization Tools \citep{Avants_2008}. Contacts were identified manually and assigned anatomical labels automatically \citep{Dykstra_2012}; a subset of labels was reviewed by neuroradiologists. Where a T2-weighted MRI was available, medial temporal lobe subregions were labelled automatically \citep{Yushkevich_2014}. Each bipolar pair took the label at the midpoint of its two contacts, from volumetric labels for depth electrodes and surface labels for grid and strip electrodes \citep{Azarion_2014}. For pairs whose label was missing from the standard database, we recovered it from the imaging pipeline's own label files. We grouped labels into six regions, pooling hemispheres: frontal, temporal, parietal, occipital and limbic cortex (excluding the hippocampus), plus the hippocampus \citep{Burke_2013}. Supplementary Table (ADD) lists the mapping from anatomical labels to regions.
+
+\subsection*{Power and response}\label{power}
+We estimated HG power by band-pass filtering each clip into eight 10 Hz sub-bands from 70--150 Hz and taking the squared magnitude of the Hilbert transform in each; each sub-band was divided by its mean over the electrode's word-off windows, and the normalized sub-bands were averaged, so every frequency carries equal weight \citep{Burke_2015a,Edwards_2009,Manning_2009,Ray_2011}. Alpha (8--13 Hz) power, used only in Supplementary Figure~\ref{fig:stable}, was estimated with multitapers (2 Hz bandwidth). An event's power was its mean over the word-on window minus the session's mean word-off power, divided by the pooled SD of word-on and word-off power (Cohen's $d$ units), which puts electrodes, sessions and bands on one scale. An electrode's $\Delta$ word was the Cohen's $d$ of its word-on vs.\ word-off power, averaged over sessions. An event's response curve was its HG envelope (10 ms steps) minus the electrode's word-off mean, smoothed with a 30 ms boxcar, in the same units.
+
+\subsection*{Responsive electrodes}\label{responsive}
+An electrode was responsive in a session when its word-on power exceeded its word-off power over events (one-sided Welch $t$ test, Benjamini-Hochberg FDR within the session, $q < .05$; \citealp{WELCH_1947,Benjamini_1995}); the mirror test defined decreasing electrodes, and an electrode's direction was the one it had in more than half its sessions. Where and how much sites respond (Figs.~\ref{fig:sites}A, C and \ref{fig:variance}A) uses all electrodes; what changes the response uses responsive electrodes, because a factor can only change a response where there is one, and the selection, made over all events, is blind to every contrast \citep{Kriegeskorte_2009}.
+
+\subsection*{Latency}\label{latency}
+An event's latency was found by cross-correlation \citep{Woody_1967}, which needs no clear single-event peak. Each electrode's template was its average response curve over all its sessions; the template's half-maximum latency within the word-on window anchored the electrode, and each event's curve was shifted against the template (up to $\pm$200 ms) to the lag of the highest Pearson correlation within the window. An event's latency was the template's latency plus this lag, and an electrode's latency was the mean over its events. A latency difference between two groups of events was the lag of one group's average curve against the other's.
+
+\subsection*{Variance model}\label{variance-model}
+To split the variance of single responses, we fit one linear mixed model per region and measure (event power over all electrodes; latency over responsive electrodes) with random intercepts only \citep{Bates_2015}: the task terms of \citet{DeHaan_2026} (item, serial position, list, subject $\times$ item, subject $\times$ serial position, list $\times$ serial position, session $\times$ serial position), subject, session, session $\times$ list, subregion, electrode, electrode $\times$ session, and the event (shared by a region's electrodes); the residual is unique to an electrode on an event. All sources compete for the same events. Shares are each variance over the total, with 95\% CIs from the delta method on the deviance Hessian.
+% TODO: the figure shows the fit on 5 random electrodes per subject and region; replace with the every-electrode fit.
+
+\subsection*{Held-out splits}\label{held-out}
+To sort events without selecting the noise they are measured on \citep{Kriegeskorte_2009}, each session's responsive electrodes in a region were split into two random halves. Events were split at the session median of their latency at one half, and the lag of late behind early events was measured at the other (Supplementary Fig.~\ref{fig:within}). For the occipital delay (Fig.~\ref{fig:timing}A), events were split by their latency at one half of the occipital electrodes, and the lag was measured at every other electrode; the other occipital half gives the within-region benchmark. Each electrode's lag was averaged per subject and region. To ask whether an event's delay persists, events were instead split at each list's median of the previous word's latency at one half, and the lag was measured at the other half. Results held over 200 random splits.
+
+\subsection*{Event-by-event connectivity}\label{connectivity}
+For every pair of responsive electrodes in different regions, on different leads, with at least 20 shared events, we correlated their response curves over time within each event and averaged over events; from this we subtracted the same correlation between different events (the exact mean over all pairs of different events, equivalent to shuffling the event order; \citealp{PinheiroChagas_2024}). The subtraction removes what the two curves share only because both electrodes respond to every word, so pairs with similar average curves are not connected by construction. Per subject, connectivity was regressed on the two electrodes' latency difference and their MNI distance, and the slopes were tested against zero across subjects.
+
+\subsection*{Previous event}\label{previous-event}
+Events were split at the session median of the ISI before them. To separate anticipation from the previous word's offset response, word-off curves per ISI quartile were aligned to the next word's onset and to the previous word's offset. Drift was the correlation, per electrode and session, between an event's response and that of the event one (and two) back in the same list, after removing serial-position means.
+
+\subsection*{Recall model}\label{recall-model}
+Per region, a logistic mixed model predicted recall from the event's power and latency, the ISI before it and the previous event's power (each averaged over the region's responsive electrodes and z-scored within session), with the task and word-identity random intercepts of \citet{DeHaan_2026}, so each predictor is read with the others held fixed, controlling for the word and the task, in log-odds per SD \citep{Gelman_2008,Ezzyat_2017}. Coefficients were tested with Wald $z$ tests. A check model added word length (letters) and frequency \citep[SUBTLEX-US;][]{Brysbaert_2009}, in English sessions.
+
+\subsection*{Statistics}\label{statistics}
+The subject was the unit of analysis. Values were averaged over sessions per electrode, then over electrodes per subject and region, and tested across subjects with one-sample $t$ tests, Benjamini-Hochberg corrected over regions \citep{Benjamini_1995}, in regions recorded in at least 30 subjects. Every split was made within session (Supplementary Table~\ref{tab:splits}). Error bars and bands are SEM across subjects.
+
+
+\section*{Results}\label{results}
+
+\subsection*{1. Few sites respond, at widely different times}\label{res-sites}
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.8\linewidth]{regions_power_latency.png}\\[6pt]
+\panelc{C}{0.49}{site_power.png}\hfill\panelc{D}{0.49}{site_latency.png}
+\caption{Few sites respond to a word, most in occipital cortex; elsewhere they respond at widely different times. (A) High-gamma $\Delta$ word; dots: subjects. (B) Latency of responsive electrodes. (C) High-gamma $\Delta$ word and (D) latency, smoothed over the cortex (10 mm).}
+\label{fig:sites}
+\end{figure*}
+At word onset, HG rose in occipital cortex ($\Delta$ word $d = +0.32$) and fell slightly elsewhere ($d = -0.01$ to $-0.04$; Fig.~\ref{fig:sites}A). Few sites responded: 6\% of electrodes increased and 1\% decreased, a third of occipital electrodes but 2--4\% elsewhere (Fig.~\ref{fig:sites}C). Occipital sites responded together (median latency 151 ms, 10th--90th percentile 108--232 ms), whereas responsive sites elsewhere spread over about 100--400 ms (Fig.~\ref{fig:sites}B; medians 181--282 ms), earliest in occipital cortex and later toward frontal and anterior temporal cortex (Fig.~\ref{fig:sites}D). Within regions, subregions differed in when and how strongly they responded (Supplementary Fig.~\ref{fig:subregion}).
+
+\subsection*{2. Most of the response varies from event to event, not with the word}\label{res-variance}
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.9\linewidth]{variance_components.png}
+\caption{Most of the response is unique to an electrode on that event; the word and the task explain almost none, and its largest structured part is shared by a region's electrodes. Variance shares of high-gamma (A) power and (B) latency; numbers: subjects/electrodes.}
+\label{fig:variance}
+\end{figure*}
+Across events, which word was shown explained at most 1\% of the variance of HG power and the task at most 3\% (Fig.~\ref{fig:variance}A). Most of the variance was unique to an electrode on that event (55--89\%), and the largest structured part was the event's deviation shared by a region's electrodes (6--15\%). Stable differences between sites were large only in occipital cortex (electrode 21\%), where they replicated across sessions (Supplementary Fig.~\ref{fig:stable}). Latency, unlike power, was partly a property of the site: subject, subregion and electrode together held 26--43\% of its variance (Fig.~\ref{fig:variance}B).
+
+\subsection*{3. An event's delay is shared and passed on}\label{res-timing}
+\begin{figure*}[!tp]
+\centering
+\panelc{A}{0.55}{fig2c_propagation_shift.png}\hfill\panelc{B}{0.4}{connectivity_latency.png}
+\caption{An occipital delay is passed on to temporal, parietal and limbic cortex, and connectivity between regions falls with their difference in timing. (A) Lag of late behind early events, split by occipital latency. (B) Event-by-event connectivity against latency difference.}
+\label{fig:timing}
+\end{figure*}
+An event's delay was shared by a region's electrodes: events late at one half of a region's electrodes were late at the other, by 30 ms in occipital cortex and 54--82 ms elsewhere (Supplementary Fig.~\ref{fig:within}; all $q < .05$ in every split). A 30 ms delay at half of the occipital electrodes reappeared in temporal (27 ms, $q < .001$), limbic (23 ms, $q = .023$) and parietal cortex (21 ms, $q = .009$), but not reliably in frontal cortex or hippocampus (Fig.~\ref{fig:timing}A). Event-by-event connectivity between electrodes in different regions fell from 0.018 for electrodes with similar latencies to 0.008 for electrodes 150 ms apart (Fig.~\ref{fig:timing}B; 11,687 pairs, 216 subjects), by 0.006 per 100 ms of latency difference with their distance held fixed ($t = -2.9$, $p = .004$, 173 subjects); distance itself added little ($p = .08$).
+
+\subsection*{4. The response depends on the event before it}\label{res-previous}
+\begin{figure*}[!tp]
+\centering
+\panelc{A}{0.45}{fig4a_wait_waveforms.png}\hfill\panelc{B}{0.5}{fig3d_peaklat.png}
+\caption{Each response depends on the event before it: it is larger after a long ISI. (A) Occipital high gamma after long vs.\ short ISIs. (B) Long $-$ short ISI.}
+\label{fig:wait}
+\end{figure*}
+After a short ISI, occipital HG was still raised before the next word (Fig.~\ref{fig:wait}A). Aligned to the previous word's offset, however, all ISIs fell on one decay that ended about 300 ms after it (Supplementary Fig.~\ref{fig:offset}): the raised activity is the tail of the previous response, not anticipation of the next. After a long ISI the occipital response was larger ($+0.028$, $q = .002$) but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. Responses drifted slowly across a list: an event's response correlated with the previous event's ($r = 0.03$--$0.08$, all regions) nearly as much as with the event two back ($r = 0.02$--$0.06$), as expected from slowly drifting temporal context \citep[study patterns;][]{Manning_2011}. An event's delay, by contrast, did not carry over: words after a late response at one half of a region's electrodes were no later at the other half ($|$lag$| \le 3$ ms, all $q > .7$).
+
+\subsection*{5. The response, not the word, predicts recall}\label{res-recall}
+\begin{figure*}[!tp]
+\centering
+\includegraphics[width=0.85\linewidth]{fig4b_recall_model.png}
+\caption{The response predicts recall, controlling for the word and the task. Recall model per region, all predictors at once.}
+\label{fig:memory}
+\end{figure*}
+Controlling for word identity and the task, a larger and a later response predicted recall in every region (Fig.~\ref{fig:memory}; power $+0.07$ to $+0.17$ and latency $+0.04$ to $+0.08$ log-odds per SD, all $q < .01$; one SD of power raises recall from 26\% to up to 29\%). The previous event's response added a little in occipital and temporal cortex, and the ISI's length added nothing. Word length and frequency changed the response (rare words: more power in every region but the hippocampus and a response 12--24 ms later; Supplementary Fig.~\ref{fig:words}) but added nothing to recall ($|b| \le 0.03$, n.s.).
+
+
+\section*{Discussion}\label{discussion}
+The response to a word depended little on which word it was or where it fell in the task. Its largest structured part was a state shared by a region's electrodes on each event, whose delay spread beyond the region, which was left over from the previous event, and which, unlike the word, predicted whether the word was remembered.
+
+The occipital HG increase and its order across regions match smaller iEEG studies of reading \citep{Mainy_2007,Woolnough_2020} and of word encoding \citep{Kucewicz_2019,Burke_2014a}. Outside occipital cortex, however, few sites respond on average, and the responsive ones spread over 300 ms. The average response therefore describes only a small part of what happens on a single event: most of the variance across events is unique to an electrode, and the structured part is shared by a region's electrodes rather than tied to the word or the task.
+
+The delay of a single event was passed on from occipital cortex to temporal, parietal and limbic cortex, and connectivity between regions fell with their difference in timing, as found for activations ordered across regions \citep{PinheiroChagas_2024}. Connectivity was strongest at zero lag rather than at the latency difference between two sites, so regions with similar timing share fluctuations rather than pass a delayed copy of one response to the next.
+
+The response also depended on what came before it. The raised activity before a word after a short ISI is the tail of the previous word's offset response, so it does not reflect anticipation; the larger response after a long ISI fits recovery from adaptation \citep{Groen_2022}; and the response drifts slowly across a list, while its delay resets with each word. A larger and a later response predicted recall, controlling for the word, in line with brain-state accounts of encoding \citep{Ezzyat_2017,Weidemann_2021}.
+
+\subsection*{Limitations}\label{limitations}
+\begin{itemize}
+\tightlist
+\item The variance shares shown are from fits on five random electrodes per subject and region; the every-electrode fits replace them.
+\item A few responsive electrodes have a mean latency near or below 0 ms, likely weak responses where the cross-correlation is unreliable.
+\item Neighbour-transferred labels for the unlabelled depth pairs that the imaging pipeline's label files lack.
+\item Event-by-event connectivity is small ($r \approx 0.01$--$0.02$); its fall with latency difference, not its level, is the result.
+\end{itemize}
+
+
+\onecolumn  % new page, all pending figures printed first
+\makeatletter  % LaTeX keeps the last figure page's reduced column height; reset it
+\global\@colht\textheight \global\@colroom\textheight \global\vsize\textheight
+\makeatother
+\renewcommand{\bibsection}{}
+\begin{multicols}{2}[\section*{References}]  % references in their own two-column block
+\bibliography{refs,../proposal/extra}
+\end{multicols}
+
+\onecolumn  % supplementary in one column so the heading stays with its figures
+\section*{Supplementary}\label{supplementary}
+\setcounter{figure}{0}\renewcommand{\thefigure}{S\arabic{figure}}
+\setcounter{table}{0}\renewcommand{\thetable}{S\arabic{table}}
+
+\begin{table}[H]\centering\small
+\caption{Every split is made within session. Means of each half across sessions; word splits: English sessions.}
+\label{tab:splits}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lllll}
+\hline
+Split & Cut (95\% of sessions) & Lower half & Upper half & Figure \\
+\hline
+ISI & 868--1035 ms & short, 851 ms & long, 994 ms & Fig.~\ref{fig:wait} \\
+ISI quartiles & -- & \multicolumn{2}{l}{817 / 890 / 962 / 1034 ms} & Fig.~\ref{fig:offset} \\
+Word length & 4--6 letters & short, 3.4 letters (53 words) & long, 6.3 (64) & Fig.~\ref{fig:words} \\
+Word frequency & 4--27 per million & rare, 3.7 per million (88) & frequent, 39 (88) & Fig.~\ref{fig:words} \\
+Recall & rate 6--58\% & not recalled (140 words) & recalled (50) & Fig.~\ref{fig:memory} \\
+\hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]\centering
+\panelc{A}{0.45}{electrode_reliability.png}\hfill\panelc{B}{0.53}{alpha_hg_across_electrodes.png}
+\caption{Site differences replicate best in occipital cortex, and alpha and high gamma agree on where an electrode responds more than on its sign. (A) Test-retest $r$ of electrodes' Cohen's $d$ between session halves. (B) Alpha vs.\ high gamma across a region's electrodes.}
+\label{fig:stable}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{figS2_subregion_waveforms.png}
+\caption{Subregions of a region differ in when and how strongly they respond. Subregions with $\geq$ 20 subjects (legend: subjects).}
+\label{fig:subregion}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{fig2b_latency_range.png}
+\caption{An event's delay is shared by a region's electrodes. Events early vs.\ late at the other half of the region's electrodes (legend: mean latency).}
+\label{fig:within}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.75\linewidth]{figS3_offset_alignment.png}
+\caption{The raised power after a short ISI is the previous word's tail, not anticipation of the next. Occipital high gamma per ISI quartile, aligned to the next word's onset (left) and the previous word's offset (right).}
+\label{fig:offset}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.9\linewidth]{fig4a_word_contrasts.png}
+\caption{Word length and frequency change the response. Long $-$ short and rare $-$ frequent words \citep{Brysbaert_2009}.}
+\label{fig:words}
+\end{figure}
+
+\end{document}

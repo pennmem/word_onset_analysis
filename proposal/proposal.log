@@ -308,10 +308,12 @@ File: img/regions_power_latency.png Graphic file (type bmp)
 <img/regions_power_latency.png>
 File: img/site_power.png Graphic file (type bmp)
 <img/site_power.png>
+File: img/site_latency.png Graphic file (type bmp)
+<img/site_latency.png>
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <7> on input line 88.
+(Font)              <7> on input line 89.
 LaTeX Font Info:    External font `cmex10' loaded for size
-(Font)              <5> on input line 88.
+(Font)              <5> on input line 89.
 
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
@@ -332,8 +334,6 @@ File: img/fig4a_wait_waveforms.png Graphic file (type bmp)
 <img/fig4a_wait_waveforms.png>
 File: img/fig3d_peaklat.png Graphic file (type bmp)
 <img/fig3d_peaklat.png>
-File: img/carryover.png Graphic file (type bmp)
-<img/carryover.png>
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
@@ -342,7 +342,7 @@ File: img/fig4b_recall_model.png Graphic file (type bmp)
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[2] [3] [4] [5] [6]
+[2] [3] [4] [5]
 File: img/electrode_reliability.png Graphic file (type bmp)
 <img/electrode_reliability.png>
 File: img/alpha_hg_across_electrodes.png Graphic file (type bmp)
@@ -368,12 +368,12 @@ File: img/fig4a_word_contrasts.png Graphic file (type bmp)
 
 LaTeX Warning: `!h' float specifier changed to `!ht'.
 
-[7
+[6
 
-] [8] [9] (proposal.bbl [10
+] [7] [8] (proposal.bbl [9
 
-]) [11] (proposal.aux)
+]) [10] (proposal.aux)
 Package rerunfilecheck Info: File `proposal.out' has not changed.
 (rerunfilecheck)             Checksum: D41D8CD98F00B204E9800998ECF8427E;0.
  )
-Output written on proposal.xdv (11 pages, 135208 bytes).
+Output written on proposal.xdv (10 pages, 136384 bytes).

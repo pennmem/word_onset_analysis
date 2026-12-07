@@ -36,11 +36,13 @@ from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, SME_MEASURES, ele
 #   occ_lat: session median of the event's latency at occipital half 0; curves of every other electrode (occipital
 #     half 1 = the benchmark)
 #   held_lat: session median of the event's latency at the other half of the electrode's region
+#   prev_lat: list median of that latency on the previous word of the list (does an event's delay persist? text only)
 #   length, frequency: session median of the word's letters / SUBTLEX-US frequency, English sessions (S5)
 SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",),
-          "region": ("post",), "length": ("post",), "frequency": ("post",)}
+          "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",)}
 WORD_SPLITS = {"length": ("long", "short"), "frequency": ("rare", "frequent")}   # S5: a - b
-SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early")}   # S3, 3A: a - b
+SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # S3, 3A: a - b
+               "prev_lat": ("late", "early")}
 # FR1 / catFR1 design 750-1000 ms (+ screen timing); sessions with > 15% of ISIs beyond are the 800-1200 ms design ("wide")
 ISI_DESIGN_MS, WIDE_SHARE = 1040, 0.15
 # waveform figures: name, split, lobes (one panel each), conditions (None: subregions with >= S2_MIN_SUBJECTS
@@ -72,6 +74,16 @@ def quartiles(v: np.ndarray) -> dict:
 
 def halves(v: np.ndarray, names: tuple[str, str] = ("early", "late")) -> dict:
     return {names[0]: v < np.nanmedian(v), names[1]: v > np.nanmedian(v)}
+
+
+def previous_in_list(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> dict:
+    """Halves of the events by v of the word k serial positions earlier in the same list, split at each list's median
+    (drift across lists and sessions does not sort)."""
+    pos = pd.Series(np.arange(len(events)), index=pd.MultiIndex.from_arrays([events["trial"], events["serialpos"]]))
+    i = pos[~pos.index.duplicated()].reindex(pd.MultiIndex.from_arrays([events["trial"], events["serialpos"] - k])).to_numpy()
+    prev = np.where(np.isfinite(i), v[np.nan_to_num(i).astype(int)], np.nan)
+    median = pd.Series(prev).groupby(events["trial"].to_numpy()).transform("median").to_numpy()
+    return {"early": prev < median, "late": prev > median}
 
 
 def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndarray, dict]:
@@ -132,7 +144,9 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                     el_masks["occ_lat"] = occ_masks[s]
                 held = resp & (lobe == lobe[c]) & (half[s] != half[s, c])
                 if held.any():
-                    el_masks["held_lat"] = halves(np.nanmean(latency[:, held], 1))
+                    held_lat = np.nanmean(latency[:, held], 1)
+                    el_masks["held_lat"] = halves(held_lat)
+                    el_masks["prev_lat"] = previous_in_list(held_lat, events)
                 for split, cond_masks in el_masks.items():
                     if split == "isi_q" and lobe[c] != "occipital":
                         continue
@@ -256,6 +270,10 @@ def main() -> None:
     held_stats = fc.roi_stats(contrast(d, "held_lat", "late", "early", "lat", times["post"]), "lat")   # S3: within a region
     held_stats.to_csv(join(tab_dir, "held_out_lag_stats.csv"), index=False)
     print("held-out lag"); print(held_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
+    # lag of the events after a late vs an early previous word (the other half of the region, same list; text only)
+    prev_stats = fc.roi_stats(contrast(d, "prev_lat", "late", "early", "lat", times["post"]), "lat")
+    prev_stats.to_csv(join(tab_dir, "prev_lat_stats.csv"), index=False)
+    print("previous-word lag"); print(prev_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
     lag = shift_stats.assign(lobe=shift_stats["roi"].str[2:]).set_index("lobe")
     latency = (d[d["split"] == "occ_lat"].groupby(["sub", "lobe", "el"])["el_lat"].first().groupby(["sub", "lobe"]).mean()
                .groupby("lobe").agg(["mean", "sem"]))   # electrodes' mean cross-correlation latency over events
@@ -338,6 +356,7 @@ def main() -> None:
     # 1A-B: high-gamma power per subject (all electrodes; plot_boxplots' table) | responsive electrodes' mean latency (violins)
     power = pd.read_csv(fc.table_path(join(dirname(out), "burke_roi_power", "roi_power_word_on_high_gamma_per_subject.csv")))
     lat = d[d["split"] == "region"].groupby(["lobe", "el"])["el_lat"].mean().dropna()
+    lat.rename("lat").to_csv(join(tab_dir, "electrode_latency.csv"))   # 1D site map (plot_study_figure)
     fig, (ax_p, ax_l) = plt.subplots(1, 2, figsize=(9, 3.4), layout="constrained")
     fc.roi_panel(ax_p, power, "cohens_d", np.random.default_rng(0), stats=fc.roi_stats(power, "cohens_d"), ylim=(None, 1.0))
     ax_p.set_ylabel("High-gamma power,\nΔ word (Cohen's d)")

@@ -288,7 +288,7 @@ def recall_model_table(tdir: str) -> None:
 
 def recall_model_figure(tdir: str, out_dir: str) -> None:
     """6. Fig. 5 (recall_model.png): log-odds of recall per SD of each predictor of the brain model (word identity and task
-    held fixed by the item and task terms), per region (estimate +/- SE); Wald z, BH-FDR over regions. The word model
+    controlling for the item and task terms), per region (estimate +/- SE); Wald z, BH-FDR over regions. The word model
     (+ word length and frequency) is a supplement check, in recall_model_stats.csv."""
     fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
     fixed["p"] = 2 * tdist.sf(np.abs(fixed["est"] / fixed["se"]), np.inf)
@@ -565,12 +565,6 @@ def main() -> None:
         rows += [fc.roi_stats(by_lobe, f"{m}_{b}").assign(measure=f"{m}_{b}") for m in ("r1", "r2", "dlong", "d12")]
     carry_stats = pd.concat(rows)
     carry_stats.to_csv(join(tdir, "carryover_stats.csv"), index=False)
-    panel_labels = {"r1_high_gamma": "Previous event", "r2_high_gamma": "Two events back",
-                    "dlong_high_gamma": "Previous event,\nlong − short ISI"}
-    fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
-    fc.roi_dot_panel(ax, {label: carry_stats[carry_stats["measure"] == m] for m, label in panel_labels.items()}, "r with the current event's\nhigh-gamma response")
-    fc.legible(fig, 6.5 * 0.75)
-    fig.savefig(join(args.out_dir, "carryover.png"), dpi=200); plt.close(fig)
 
     pd.set_option("display.width", 200)
     print("\n[variance components, % of single-event variance]\n",

@@ -32,13 +32,13 @@ PLOTS = {"plot_boxplots": "", "plot_spectrum": "burke_roi_power", "plot_epoch_ne
 # proposal/img name -> figure (proposal order)
 PROPOSAL = {"regions_power_latency": "timing/regions_power_latency.png",                      # 1A-B
             "site_power": "study/site_power.png",                                            # 1C
+            "site_latency": "study/site_latency.png",                                        # 1D
             "variance_components": "variance_structure/variance_components.png",                # 2A-B
             "fig2b_latency_range": "timing/latency_range_waveforms.png",                     # S3
             "fig2c_propagation_shift": "timing/propagation_shift.png",                       # 3A
             "connectivity_latency": "timing/connectivity_latency.png",                       # 3B
             "fig4a_wait_waveforms": "timing/wait_waveform_occipital.png",                    # 4A
             "fig3d_peaklat": "timing/isi_power_latency.png",                                 # 4B
-            "carryover": "variance_structure/carryover.png",                                 # 4C
             "fig4a_word_contrasts": "timing/word_contrasts.png",                             # S5
             "fig4b_recall_model": "recall/recall_model.png",                                 # 5
             "electrode_reliability": "variability/electrode_reliability.png",                # S1A
@@ -82,8 +82,8 @@ rule compute:
     shell: f"{PY} compute.py {{params.sim}} --workers {{threads}}"
 
 # ── proposal figures ────────────────────────────────────────────────────────
-rule sites:          # 1C (electrode table cached in figures/study; --refresh after a recompute)
-    input: COMPUTED
+rule sites:          # 1C-D (electrode table cached in figures/study; --refresh after a recompute; 1D: timing's latencies)
+    input: f"{DONE}/real/timing"
     output: touch(f"{DONE}/real/sites")
     shell: f"{PY} plot_study_figure.py --refresh --out-dir {FIG}/study"
 
