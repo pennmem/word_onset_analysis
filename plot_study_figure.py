@@ -1,4 +1,4 @@
-"""plot_study_figure.py -- electrode coverage, the site map (proposal Fig. 1C) and an example high-gamma response.
+"""plot_study_figure.py -- electrode coverage (Fig. 1B), the site maps (Fig. 2C-D) and an example high-gamma response (Fig. 1C).
 
   coverage  every analyzed bipolar pair (subject x label, deduplicated over sessions) at
             its MNI centroid on a glass brain, coloured by Burke lobe (hemispheres pooled);
@@ -6,8 +6,8 @@
             pairs); pairs > MAX_OUTSIDE_MM outside the MNI152 brain mask (failed MNI
             registration; labels are native-space, so analyses are unaffected) not drawn.
   sites     the pairs with a lobe, smoothed on the cortical surface (surface_map): site_power =
-            high-gamma Cohen's d (Δ word, mean over sessions; 1C); site_latency = responsive pairs' mean
-            cross-correlation latency (plot_timing's electrode_latency.csv; 1D). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
+            high-gamma Cohen's d (Δ word, mean over sessions; 2C); site_latency = responsive pairs' mean
+            cross-correlation latency (plot_timing's electrode_latency.csv; 2D). Printed per lobe: share of increasing / decreasing pairs (plot_latency.responsive each
             way; the direction a pair has in more than half its sessions, else none).
   example   one responsive electrode (plot_latency.responsive; default: the occipital
             electrode with the largest Cohen's d among sessions with >= 200 trials):
@@ -20,6 +20,7 @@ Electrode table cached to <out-dir>/electrodes.csv (--refresh rebuilds it).
 """
 from __future__ import annotations
 
+import functools
 import os
 from os.path import dirname, join
 
@@ -56,13 +57,19 @@ def electrode_table(files: list) -> pd.DataFrame:
                                        "responsive", "direction", "cohens_d", "n_trials"])
 
 
-def outside_brain(xyz: np.ndarray) -> np.ndarray:
-    """(n,) True where an MNI point is > MAX_OUTSIDE_MM outside the MNI152 brain mask."""
+@functools.lru_cache
+def _brain_distance() -> tuple[np.ndarray, np.ndarray]:
+    """(mm outside the MNI152 brain mask per voxel, the mask's affine), computed once."""
     from nilearn.datasets import load_mni152_brain_mask
     from scipy.ndimage import distance_transform_edt
     mask_img = load_mni152_brain_mask(resolution=1)
-    dist = distance_transform_edt(mask_img.get_fdata() == 0)           # mm outside the brain
-    ijk = np.rint(np.c_[xyz, np.ones(len(xyz))] @ np.linalg.inv(mask_img.affine).T)[:, :3].astype(int)
+    return distance_transform_edt(mask_img.get_fdata() == 0), mask_img.affine
+
+
+def outside_brain(xyz: np.ndarray) -> np.ndarray:
+    """(n,) True where an MNI point is > MAX_OUTSIDE_MM outside the MNI152 brain mask."""
+    dist, affine = _brain_distance()
+    ijk = np.rint(np.c_[xyz, np.ones(len(xyz))] @ np.linalg.inv(affine).T)[:, :3].astype(int)
     return dist[tuple(np.clip(ijk, 0, np.array(dist.shape) - 1).T)] > MAX_OUTSIDE_MM
 
 
@@ -126,7 +133,7 @@ def surface_map(el: pd.DataFrame, column: str, label: str, path: str, cmap: str 
     colorbar = fig.colorbar(plt.cm.ScalarMappable(plt.Normalize(vmin, vmax), cmap), cax=fig.add_axes([0.3, 0.14, 0.4, 0.04]),
                             orientation="horizontal")
     colorbar.set_label(label)
-    fc.legible(fig, 6.5 * 0.49)   # printed width in the proposal (in)
+    fc.legible(fig, 6.5 * 0.49)   # printed width in the paper (in)
     fig.savefig(f"{path}.png"); plt.close(fig)
 
 
@@ -168,7 +175,7 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str, lat: pd
         ax.plot(times, mean, color="k", lw=1.2)
     ax.axhline(base, color="0.4", lw=0.8, ls=":")
     ax.axvline(0, color="k", lw=0.8)
-    latency = lat.set_index(["sub", "label"])["lat"].get((row["sub"], row["label"]), np.nan)   # the electrode's (site map 1D)
+    latency = lat.set_index(["sub", "label"])["lat"].get((row["sub"], row["label"]), np.nan)   # the electrode's (site map 2D)
     ax.axvline(latency, color="C3", lw=1, ls="--")
     ylim = ax.get_ylim()
     ax.text(latency + 25, ylim[0] + 0.75 * (ylim[1] - ylim[0]), f"Latency\n{latency:.0f} ms", color="C3", ha="left", va="top")

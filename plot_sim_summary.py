@@ -1,134 +1,156 @@
-"""plot_sim_summary.py -- the null, equal-connectivity and strong simulations side by side.
+"""plot_sim_summary.py -- the simulations side by side, one figure per paper analysis.
 
-Reads the per-tag tables of the plot_*.py scripts (results/simulations/<tag>/...).
-One figure per analysis: power (Cohen's d), synchrony (on - off change), recall decoder
-(AUC - permutation chance), network replicability (plot_reliability.py's boxes over splits);
-one panel per tag, sharing the y-axis, so a null is read on the strong scale; test-retest
-across sessions as plot_reliability.py's boxes (power and synchrony in one panel).
-Power and synchrony: one row per band, the paper figures' per-ROI box plots of subjects
-(fc.roi_panel); the decoder: frontal
-(planted in strong) in black, the other lobes grey.
--> figures/simulations/sim_summary_{power,synchrony,decoder,replicability,test_retest}.png
+Reads the tables the paper's plot stages write per tag (results/simulations/<tag>/...; tag `real`: results/).
+One column per tag, one row per measure, y shared along a row so a null is read on the strong scale; every row is
+the paper figure's per-region mean +/- SEM over subjects with FDR stars (fc.roi_dot_panel).
+  sites      Fig. 2: Δ word, latency
+  variance   Fig. 3: variance shares of power and latency (no stars: shares, not tests)
+  timing     Fig. 4: within-region lag (S3), occipital delay passed on (A); connectivity vs latency difference (B)
+  previous   Fig. 5: long - short ISI (B); late ISI and previous word, partial r (C); the previous word's delay
+  recall     Fig. 6: recall model per SD of the region's state (A), reliability (B)
+-> figures/simulations/sim_summary_<analysis>.png
 
-    python plot_sim_summary.py [--tags hg_null sync_equal strong]
+    python plot_sim_summary.py [--tags hg_null sync_equal hg_latency strong] [--results results.smokescreen]
 """
 from __future__ import annotations
 
 import argparse
-from os.path import exists, getsize, join
+from os.path import exists, join
 
 import matplotlib.pyplot as plt
-import numpy as np
 import pandas as pd
 
 import fc_comparison_functions as fc
 
-TITLES = {"hg_null": "Null (no connectivity)", "sync_equal": "Null (equal connectivity)",
-          "strong": "Strong (frontal, 200-600 ms)"}
+RESULTS = "results"   # --results: e.g. results.smokescreen
+TITLES = {"hg_null": "Null", "sync_equal": "Equal", "hg_latency": "Latency (response null)",
+          "strong": "Strong (frontal, 200-600 ms)", "real": "Real"}
 
 
 def read(tag: str, path: str) -> pd.DataFrame | None:
-    full_path = join("results", "simulations", tag, path)
-    return pd.read_csv(full_path) if exists(full_path) and getsize(full_path) > 1 else None   # old empty tables: 1 byte
+    full_path = join(RESULTS if tag == "real" else join(RESULTS, "simulations", tag), path)
+    return pd.read_csv(full_path) if exists(full_path) else None
 
 
-def roi_boxes(path: str, col: str):
-    """Panel: the paper figures' per-ROI box plots (fc.roi_panel) of one per-subject table."""
+def as_stats(df: pd.DataFrame, lobe: str, mean: str, sem: str | None = None, q: str | None = None) -> pd.DataFrame:
+    """Any per-lobe table -> the roi_stats columns roi_dot_panel reads (sem / q missing: none drawn)."""
+    return pd.DataFrame({"roi": "B-" + df[lobe], "mean": df[mean], "sem": df[sem] if sem else 0.0,
+                         "q": df[q] if q else float("nan")})
+
+
+def dots(*measures: tuple[str, str]):
+    """Panel: roi_dot_panel over {x label: stats table at that path} (tables with roi/mean/sem/q)."""
     def panel(ax, tag) -> bool:
-        table = read(tag, path)
-        if table is not None:
-            fc.roi_panel(ax, table, col, np.random.default_rng(0), stats=fc.roi_stats(table, col))
-        return table is not None
+        tables = {label: t for label, path in measures if (t := read(tag, path)) is not None}
+        if tables:
+            fc.roi_dot_panel(ax, tables, "")
+        return bool(tables)
     return panel
 
 
-def decoder(ax, tag) -> bool:
-    dec = read(tag, "decoding/recall_auc_time_word_on_stats.csv")
-    if dec is not None:
-        for lobe, lobe_df in dec.groupby("lobe"):
-            above_chance, sem = lobe_df["mean"] - lobe_df["null"], lobe_df["sem"]
-            color, zorder = ("k", 3) if lobe == "frontal" else ("0.65", 2)
-            ax.plot(lobe_df["window_ms"] + 50, above_chance, color=color, lw=2 if lobe == "frontal" else 1, zorder=zorder,
-                    label="Frontal" if lobe == "frontal" else None)
-            if lobe == "frontal":
-                ax.fill_between(lobe_df["window_ms"] + 50, above_chance - sem, above_chance + sem,
-                                color="k", alpha=0.15, lw=0)
-        ax.plot([], [], color="0.65", label="Other lobes")
-    ax.axhline(0, color="0.5", lw=0.8)
-    ax.set_xlabel("Time from word onset (ms)", fontsize=9)
-    return dec is not None
+def latency(ax, tag) -> bool:
+    """Fig. 2B: electrode latency, averaged per subject and region (no test against 0)."""
+    lat = read(tag, "timing/electrode_latency.csv")
+    if lat is None:
+        return False
+    per_subject = lat.assign(sub=lat["el"].str.split("|").str[0], roi="B-" + lat["lobe"]).groupby(["sub", "roi"], as_index=False)["lat"].mean()
+    fc.roi_dot_panel(ax, {"Latency": fc.roi_stats(per_subject, "lat").assign(q=float("nan"))}, "")
+    return True
 
 
-def replicability(ax, tag) -> bool:
-    rep = read(tag, "reliability/profile_replication_word_on.csv")
-    if rep is not None:
-        x = np.arange(len(fc.LOBES))
-        for k, (measure, color) in enumerate(zip(["Alpha ciPLV", "High-gamma AEC-c"], ("C0", "C3"))):
-            splits = rep[rep["measure"] == measure]   # as plot_reliability.py: boxes over splits, whiskers central 95%
-            ax.boxplot([splits.loc[splits["lobe"] == lobe, "r"] for lobe in fc.LOBES], positions=x + (k - 0.5) * 0.38,
-                       widths=0.32, patch_artist=True, showfliers=False, whis=(2.5, 97.5),
-                       boxprops=dict(facecolor=color, alpha=0.6), medianprops=dict(color="0.15"))
-            ax.plot([], [], "s", color=color, alpha=0.6, ms=9, label=measure)
-        ax.set_xticks(x, [lobe.capitalize() for lobe in fc.LOBES], rotation=30, fontsize=8)
-    ax.axhline(0, color="0.5", lw=0.8)
-    return rep is not None
+def shares(band: str):
+    """Fig. 3: each variance group's share per region (plot_variance_structure.GROUPS)."""
+    from plot_variance_structure import GROUPS
+    def panel(ax, tag) -> bool:
+        comps = read(tag, "variance_structure/components.csv")
+        if comps is None:
+            return False
+        comps = comps[comps["band"] == band].assign(share=lambda d: d["var"] / d.groupby("lobe")["var"].transform("sum"))
+        fc.roi_dot_panel(ax, {group.split(" (")[0]: as_stats(comps[comps["term"].isin(terms)].groupby("lobe", as_index=False)["share"].sum(),
+                                                             "lobe", "share")
+                              for group, (terms, _) in GROUPS.items()}, "")
+        plt.setp(ax.get_xticklabels(), rotation=30, ha="right", rotation_mode="anchor")
+        return True
+    return panel
 
 
-def retest(ax, tag) -> bool:
-    """Test-retest across sessions, as plot_reliability.py."""
-    retest_df = read(tag, "reliability/test_retest_word_on.csv")
-    has_rows = retest_df is not None and len(retest_df) > 0
-    x = [0, 1, 2.4, 3.4]
-    for xi, (measure, (_, color)) in zip(x, RETEST.items()):
-        subject_r = retest_df[measure].dropna().to_numpy() if has_rows else []
-        if len(subject_r):   # whiskers: central 95% (as plot_reliability.py)
-            ax.boxplot([subject_r], positions=[xi], widths=0.6,
-                       patch_artist=True, showfliers=False, whis=(2.5, 97.5),
-                       boxprops=dict(facecolor=color, alpha=0.6), medianprops=dict(color="0.15"))
-    ax.axhline(0, color="0.5", lw=0.8)
-    ax.set_xticks(x, [label for label, _ in RETEST.values()], rotation=30, fontsize=8)
-    ax.set_xlabel(f"n = {len(retest_df) if has_rows else 0} subjects", fontsize=9)
-    return has_rows
+def connectivity(ax, tag) -> bool:
+    """Fig. 4B: connectivity per latency-difference bin, slope per 100 ms in the title."""
+    conn = read(tag, "timing/connectivity_stats.csv")
+    if conn is None:
+        return False
+    ax.errorbar(conn["bin"], conn["mean"], yerr=conn["sem"], fmt="o-", color="k", ms=4)
+    ax.axhline(0, color="0.5", lw=0.8); ax.set_xlabel("Latency difference (ms)")
+    ax.set_title(f"slope {conn['per_100ms_mean'].iloc[0]:+.4f} / 100 ms, p = {conn['per_100ms_p'].iloc[0]:.2g}")
+    return True
 
 
-RETEST = {"alpha": ("Alpha d", "C0"), "high_gamma": ("High-gamma d", "C3"),
-          "ciplv": ("Alpha ciPLV", "C0"), "aec_c": ("High-gamma AEC-c", "C3")}
+def recall(measure: str):
+    """Fig. 6A: one predictor's coefficient per SD of the region's state (power, latency, previous event, ISI)."""
+    def panel(ax, tag) -> bool:
+        model = read(tag, "recall/recall_model_stats.csv")
+        if model is None:
+            return False
+        rows = model[(model["term"] == measure) & (model["model"] == "brain")]
+        fc.roi_dot_panel(ax, {"": as_stats(rows, "lobe", "est_corrected", "se_corrected", "q")}, "")
+        return True
+    return panel
 
 
+def reliability(ax, tag) -> bool:
+    """Fig. 6B: split-half reliability stepped up to the region."""
+    rel = read(tag, "recall/recall_reliability.csv")
+    if rel is None:
+        return False
+    fc.roi_dot_panel(ax, {label: as_stats(rel[rel["measure"] == m], "lobe", "rel", "rel_sem")
+                         for m, label in (("event_power", "Power"), ("latency", "Latency"))}, "")
+    return True
+
+
+T = "timing/{}_stats.csv"
 # {figure: [(y label, panel)] one row each}
-POWER_CSV, SYNC_CSV = "burke_roi_power/roi_power_word_on_{}_per_subject.csv", "burke_roi_synchrony/roi_synchrony_word_on_{}_per_subject.csv"
-ANALYSES = {"power": [("Alpha\nCohen's d", roi_boxes(POWER_CSV.format("alpha"), "cohens_d")),
-                      ("High gamma\nCohen's d", roi_boxes(POWER_CSV.format("high_gamma"), "cohens_d"))],
-            "synchrony": [("Alpha\nciPLV (on − off)", roi_boxes(SYNC_CSV.format("alpha_ciplv"), "sync_diff")),
-                          ("High gamma\nAEC-c (on − off)", roi_boxes(SYNC_CSV.format("high_gamma_aec_c"), "sync_diff"))],
-            "decoder": [("Recall AUC − chance", decoder)], "replicability": [("Network replicability r", replicability)],
-            "test_retest": [("Test-retest r within subjects", retest)]}
+ANALYSES = {
+    "sites": [("High gamma Δ word\n(Cohen's d)", dots(("Δ word", "burke_roi_power/roi_power_word_on_high_gamma_stats.csv"))),
+              ("Latency (ms)", latency)],
+    "variance": [("Share of power", shares("high_gamma")), ("Share of latency", shares("latency"))],
+    "timing": [("Lag, late − early (ms)", dots(("Within region", T.format("held_out_lag")), ("From occipital", T.format("propagation_shift")))),
+               ("Event-by-event\nconnectivity", connectivity)],
+    "previous": [("Long − short ISI\n(power, Cohen's d units)", dots(("Power", T.format("isi_power")))),
+                 ("Long − short ISI (ms)", dots(("Latency", T.format("isi_lat")))),
+                 ("Partial r with\nthe response", dots(("Late ISI", T.format("state_isi")), ("Previous word", T.format("state_prev")))),
+                 ("Previous word's delay (ms)", dots(("Lag", T.format("prev_lat"))))],
+    "recall": [("Log-odds per SD\n(power)", recall("event_power")), ("Log-odds per SD\n(latency)", recall("latency")),
+               ("Reliability", reliability)]}
 
 
 def main() -> None:
+    global RESULTS
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--tags", nargs="+", default=list(TITLES))
+    parser.add_argument("--tags", nargs="+", default=list(TITLES)[:-1])
     parser.add_argument("--out-dir", default=join("figures", "simulations"))
+    parser.add_argument("--results", default=RESULTS, help="tables root (results.smokescreen: the test run)")
     args = parser.parse_args()
+    RESULTS = args.results
     for name, rows in ANALYSES.items():
-        fig, axes = plt.subplots(len(rows), len(args.tags), figsize=(6.5 * len(args.tags), 3.6 * len(rows)),
-                                 sharey="row", squeeze=False)
+        fig, axes = plt.subplots(len(rows), len(args.tags), figsize=(4.5 * len(args.tags), 3.2 * len(rows)),
+                                 sharey="row", squeeze=False, layout="constrained")
         for i, (ylabel, panel) in enumerate(rows):
             for ax, tag in zip(axes[i], args.tags):
-                if i == 0:
-                    ax.set_title(TITLES.get(tag, tag), fontsize=12)
                 if not panel(ax, tag):
                     ax.text(0.5, 0.5, "not run", transform=ax.transAxes, ha="center", color="0.5")
-                ax.spines[["top", "right"]].set_visible(False)
-            axes[i, 0].set_ylabel(ylabel, fontsize=10)
-            if axes[i, 0].get_legend_handles_labels()[0]:
-                axes[i, 0].legend(frameon=False, fontsize=8, loc="upper left")
-        fig.tight_layout()
+                if i == 0:
+                    ax.set_title(TITLES.get(tag, tag) + (f"\n{ax.get_title()}" if ax.get_title() else ""))
+                if ax.get_legend():
+                    ax.get_legend().remove()   # one lobe legend, below the figure
+            axes[i, 0].set_ylabel(ylabel)
+        handles = {h.get_label(): h for ax in axes.ravel() for h in ax.get_legend_handles_labels()[0]}
+        fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=len(handles), frameon=False)
+        fc.legible(fig, 6.5)
         out_stem = join(args.out_dir, f"sim_summary_{name}")
-        fig.savefig(f"{out_stem}.png", dpi=200)
-        fig.savefig(f"{out_stem}.pdf")
+        fig.savefig(f"{out_stem}.png")
         plt.close(fig)
         print(f"[saved] {out_stem}.png")
+
 
 if __name__ == "__main__":
     main()

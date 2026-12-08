@@ -20,9 +20,7 @@ Stage 0 runs only when sess_list_df_initial.csv is missing (delete it to
 rebuild). Simulations reuse these real sessions, events and pairs.
 
 Usage:
-    python prepare_sessions.py
-    python prepare_sessions.py --n-subjects 3 --workers 4
-    python prepare_sessions.py --subjects R1111M R1065J
+    python prepare_sessions.py --subjects R1111M R1065J --workers 3
     python prepare_sessions.py --setup-only            # stage 0 only
 """
 # pyright: reportUnknownMemberType=warning, reportUnknownArgumentType=warning, reportUnknownVariableType=warning
@@ -34,7 +32,6 @@ import argparse
 import os
 from os.path import join
 
-import numpy.typing as npt
 import pandas as pd
 
 import helper
@@ -42,34 +39,8 @@ import data_check
 import fc_comparison_functions as fc
 from project_paths import SCRATCH_DIR
 
-NDArrayAny = npt.NDArray[Any]
-
 BEH = "word_on"
-
-REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
-EXCLUDED_SESSIONS_CSV = join(REPO_ROOT, "config", "excluded_sessions.csv")
 KEY_COLS = ["sub", "exp", "sess"]
-
-
-def apply_manual_session_exclusions(
-    df: pd.DataFrame,
-    csv_path: str = EXCLUDED_SESSIONS_CSV,
-) -> pd.DataFrame:
-    """Flip ``include`` to False on rows whose (sub, exp, sess) is listed in
-    ``config/excluded_sessions.csv`` (sub, exp, sess, reason). Missing CSV →
-    ``df`` unchanged; never mutates ``df``.
-    """
-    if not os.path.isfile(csv_path):
-        return df
-    excluded = pd.read_csv(csv_path)
-    if excluded.empty:
-        return df
-    df = df.copy()
-    excl_keys = set(map(tuple, excluded[KEY_COLS].itertuples(index=False, name=None)))
-    df_keys = list(map(tuple, df[KEY_COLS].itertuples(index=False, name=None)))
-    mask = pd.Series([k in excl_keys for k in df_keys], index=df.index)
-    df.loc[mask, "include"] = False
-    return df
 
 
 def setup_dirs(root_dir: str) -> None:
@@ -88,7 +59,6 @@ def stage_setup(root_dir: str) -> None:
 
 def run_check_data_worker(dfrow: pd.Series, root_dir: str) -> str:
     """Compute and save data_check JSON for one session."""
-    import helper
     from misc import ftag
     helper.root_dir = root_dir
     check_result = data_check.check_data(dfrow, root_dir)
@@ -97,11 +67,9 @@ def run_check_data_worker(dfrow: pd.Series, root_dir: str) -> str:
 
 
 def run_get_events_worker(dfrow: pd.Series, root_dir: str) -> str:
-    """Compute and save per-behavior event JSONs for one session."""
-    import helper
+    """Compute and save the word_on event JSONs for one session."""
     import load_events
     from misc import ftag
-    helper.root_dir = root_dir
     load_events.root_dir = root_dir
     load_events.get_events(dfrow)
     return ftag(dfrow)
@@ -115,17 +83,15 @@ def stage_build_data_check_df(root_dir: str) -> pd.DataFrame:
     return df
 
 
-def stage_build_final_df(root_dir: str) -> pd.DataFrame:
-    """sess_list_df.json: data-check passes that have a word_on events file
-    (load_events.get_events writes none for a session failing recall matching),
-    minus config/excluded_sessions.csv."""
+def stage_build_final_df(root_dir: str, data_check_df: pd.DataFrame) -> pd.DataFrame:
+    """sess_list_df.json: data-check passes (data_check applies config/excluded_sessions.csv) that have a
+    word_on events file (load_events.get_events writes none for a session whose events fail)."""
     import load_events
     load_events.root_dir = root_dir
-    df = pd.read_json(join(root_dir, "sess_list_df_data_check.json")).query("include == True").copy()
-    df = df.set_index(KEY_COLS, drop=False)
+    df = data_check_df.set_index(KEY_COLS, drop=False)
     df[f"{BEH}_events"] = df.apply(lambda r: load_events.check_events(r, BEH), axis=1)
     df.loc[~df[f"{BEH}_events"], "include"] = False
-    df = apply_manual_session_exclusions(df.reset_index(drop=True))
+    df = df.reset_index(drop=True)
     out_path = join(root_dir, "sess_list_df.json")
     df.to_json(out_path)
     print(f"[final] {int(df['include'].sum())}/{len(df)} sessions included -> {out_path}")
@@ -135,10 +101,7 @@ def stage_build_final_df(root_dir: str) -> pd.DataFrame:
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--n-subjects", type=int, default=None,
-                        help="only the first K subjects (all their sessions)")
-    parser.add_argument("--subjects", nargs="+", default=None,
-                        help="only these subjects (applied before --n-subjects)")
+    parser.add_argument("--subjects", nargs="+", default=None, help="only these subjects")
     parser.add_argument("--workers", type=int, default=1,
                         help="sessions processed at once in separate processes")
     parser.add_argument("--setup-only", action="store_true",
@@ -147,21 +110,18 @@ def parse_args() -> argparse.Namespace:
 
 
 def select_sessions(df: pd.DataFrame, args: argparse.Namespace) -> list[pd.Series]:
-    """Rows of `df` as dfrows, restricted to --subjects, then the first
-    --n-subjects subjects (all their sessions)."""
+    """Rows of `df` as dfrows, restricted to --subjects."""
     if args.subjects:
         df = df[df["sub"].isin(args.subjects)]
-    if args.n_subjects is not None:
-        df = df[df["sub"].isin(df["sub"].drop_duplicates().iloc[:args.n_subjects])]
     return [row[KEY_COLS] for _, row in df.iterrows()]
 
 
 def run_stage(name: str, sess_list: Sequence[pd.Series], worker: Any,
-              root_dir: str, workers: int) -> None:
+              root_dir: str, workers: int, eeg: bool) -> None:
     n_subj = len({row["sub"] for row in sess_list})
     print(f"[{name}] {len(sess_list)} sessions ({n_subj} subjects)")
     if workers > 1:
-        helper.prefetch_bids(sess_list)
+        helper.prefetch_bids(sess_list, eeg=eeg)
     fc.run_sessions(worker, sess_list, name, workers=workers, quiet=True, root_dir=root_dir)
 
 
@@ -175,13 +135,10 @@ def main() -> None:
         return
 
     sess_list = select_sessions(pd.read_csv(join(root_dir, "sess_list_df_initial.csv")), args)
-    run_stage("check_data", sess_list, run_check_data_worker, root_dir, args.workers)
-    stage_build_data_check_df(root_dir)
-
-    data_check_df = pd.read_json(join(root_dir, "sess_list_df_data_check.json")).query("include == True")
-    sess_list = select_sessions(data_check_df, args)
-    run_stage("get_events", sess_list, run_get_events_worker, root_dir, args.workers)
-    stage_build_final_df(root_dir)
+    run_stage("check_data", sess_list, run_check_data_worker, root_dir, args.workers, eeg=True)
+    data_check_df = stage_build_data_check_df(root_dir).query("include == True").copy()
+    run_stage("get_events", select_sessions(data_check_df, args), run_get_events_worker, root_dir, args.workers, eeg=False)
+    stage_build_final_df(root_dir, data_check_df)
 
 
 if __name__ == "__main__":

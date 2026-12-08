@@ -10,9 +10,8 @@ Files are cached under ./bids_data (or $CML_BIDS_CACHE) and never re-downloaded.
 EEG recordings are 300-700 MB per session and are only fetched on request.
 You are asked once per run before anything is downloaded; non-interactive runs
 set CML_AUTO_APPROVE=1 (and CML_DATA_SOURCE=rhino|openneuro if both exist).
-CML_DATA_SOURCE=local treats the cache as a complete dataset (no network) --
-used with the simulated sessions of cml_sim.py. CML_INTRAC_SUBS=A,B,C overrides
-the cohort for the same purpose.
+CML_DATA_SOURCE=local treats the cache as a complete dataset (no network), for
+stages that only read already-downloaded sessions.
 
     python cml_data.py FR1 --list-subjects
     python cml_data.py FR1 --subject R1111M --session 0 --eeg --acq bipolar
@@ -25,10 +24,6 @@ import urllib.request
 from functools import lru_cache
 from pathlib import Path
 from xml.etree import ElementTree
-
-__all__ = ["get_bids_root", "dataset_root", "plan_download", "prefetch", "session_dataframe",
-           "available_subjects", "available_tasks", "dataset_of",
-           "DATASETS", "INTRAC_SUBS", "INTRAC_SUBS_SMALL"]
 
 S3 = "https://s3.amazonaws.com/openneuro.org"
 
@@ -43,17 +38,6 @@ DATASETS = {
 #: where each dataset lives on the lab cluster
 RHINO_ROOTS = {"ds004789": "/data/LTP_BIDS/FR1", "ds004809": "/data/LTP_BIDS/catFR1",
                "ds004395": "/data/LTP_BIDS", "ds004706": "/data/LTP_BIDS"}
-
-#: The intracranial cohort used from Module 10 onward: >= 3 FR1 sessions with bipolar
-#: and monopolar EEG on OpenNeuro, recall >= 28%, bipolar pairs in both temporal and
-#: frontal cortex. Sessions are numbered from 0.
-INTRAC_SUBS = ['R1060M', 'R1061T', 'R1065J', 'R1066P', 'R1077T',
-               'R1113T', 'R1145J', 'R1151E', 'R1154D', 'R1158T',
-               'R1168T', 'R1195E', 'R1217T', 'R1308T', 'R1309M',
-               'R1316T', 'R1337E', 'R1341T', 'R1395M', 'R1441T']
-if os.environ.get("CML_INTRAC_SUBS"):
-    INTRAC_SUBS = os.environ["CML_INTRAC_SUBS"].split(",")
-INTRAC_SUBS_SMALL = INTRAC_SUBS[:3]     # develop on these before running the whole cohort
 
 _ROOT_FILES = ("dataset_description.json", "participants.tsv", "participants.json", "README")
 _TIMESERIES_EXT = (".edf", ".bdf", ".fif", ".set", ".fdt", ".vhdr", ".eeg", ".vmrk", ".nii", ".nii.gz", ".h5")
@@ -78,12 +62,6 @@ def dataset_of(task):
 
 def cache_dir():
     return Path(os.environ.get("CML_BIDS_CACHE", "bids_data")).expanduser()
-
-
-def dataset_root(task):
-    """Where `task` lives: the rhino copy if present, else the local cache (no network)."""
-    rhino = Path(RHINO_ROOTS.get(dataset_of(task), "/nonexistent"))
-    return rhino if rhino.exists() else cache_dir() / dataset_of(task)
 
 
 # ----- S3 listing / download --------------------------------------------------
@@ -161,12 +139,6 @@ def available_subjects(task):
     return sorted(subs)
 
 
-def available_tasks(task, subject):
-    """Task labels one subject has in the dataset hosting `task`."""
-    keys = [k for k, _ in _s3_list(f"{dataset_of(task)}/sub-{subject}/")]
-    return sorted({m.group(1) for k in keys if (m := re.search(r"task-([A-Za-z0-9]+)", k))})
-
-
 @lru_cache(maxsize=None)
 def session_dataframe(task):
     """Every (subject, session) of `task` on OpenNeuro as a DataFrame (a local scan
@@ -184,7 +156,7 @@ def session_dataframe(task):
 
 # ----- fetching ---------------------------------------------------------------
 
-def plan_download(task, subject=None, session=None, include_timeseries=False, acquisition=None, datatype=None):
+def plan_download(task, subject=None, session=None, include_timeseries=False, acquisition=None):
     """(root, [(key, size), ...]) of the files not yet cached for these subjects/sessions."""
     task = _canonical_task(task)
     ds = dataset_of(task)
@@ -205,8 +177,6 @@ def plan_download(task, subject=None, session=None, include_timeseries=False, ac
             name = key.split("/")[-1]
             task_match = re.search(r"task-([A-Za-z0-9]+)", name)
             if task_match and task_match.group(1) != task and task != "PEERS":      # files with no task label (electrodes.tsv) are kept
-                continue
-            if datatype and f"/{datatype}/" not in key:
                 continue
             if name.endswith(_TIMESERIES_EXT) and (not include_timeseries or (acquisition and f"acq-{acquisition}" not in name)):
                 continue
@@ -245,7 +215,7 @@ def _have_locally(root, task, subject, session, include_timeseries, acquisition)
     return True
 
 
-def get_bids_root(task, subject=None, session=None, include_timeseries=False, acquisition=None, datatype=None):
+def get_bids_root(task, subject=None, session=None, include_timeseries=False, acquisition=None):
     """BIDS root for `task`: the rhino copy if present (and chosen), else the local
     OpenNeuro cache, downloading whatever is missing after one approval."""
     task = _canonical_task(task)
@@ -264,7 +234,7 @@ def get_bids_root(task, subject=None, session=None, include_timeseries=False, ac
     root = cache_dir() / dataset_of(task)
     if _have_locally(root, task, subject, session, include_timeseries, acquisition):
         return root                                                # skip the S3 listing when cached
-    root, todo = plan_download(task, subject, session, include_timeseries, acquisition, datatype)
+    root, todo = plan_download(task, subject, session, include_timeseries, acquisition)
     _approve(todo, task)
     for key, _ in todo:
         _download(key, root / key.split("/", 1)[1])

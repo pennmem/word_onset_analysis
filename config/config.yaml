@@ -1,67 +1,42 @@
 # Configuration for word_onset_analysis, read by project_paths.py.
 
-# Human-readable name of this pipeline configuration. Stamped into the
-# `config` column of the exclusion-count logs so multiple configs coexist.
-config_name: default
-
 # Paths. ${USER}, ${REPO_ROOT} and ${SCRATCH_DIR} (the resolved scratch_dir)
 # expand; relative paths are joined with the repo root.
 paths:
   # Where the per-session artifacts live: session lists, events, electrode
-  # tables, FC / power pickles. Large (tens of GB for the full cohort); point it
-  # at a big disk. Kept outside the repo. Smokescreen / longetal runs use
-  # sibling folders (scratch.smokescreen, scratch.longetal, ...).
+  # tables, power pickles. Large (tens of GB for the full cohort); point it
+  # at a big disk. Kept outside the repo.
   scratch_dir: /Users/${USER}/scratch/word_onset_analysis/scratch
   # OpenNeuro download cache (cml_data; project_paths exports it as
-  # CML_BIDS_CACHE unless that is already set). ~280 GB for FR1 monopolar.
+  # CML_BIDS_CACHE unless that is already set). run_streamed.sh deletes each batch's EEG.
   bids_cache: /Users/${USER}/scratch/word_onset_analysis/bids_data
-  # Event/session exclusion-count logs (per-session logs aggregate here).
-  exclusion_counts: results/exclusion_counts
-  # Word norms for Fig. 4 (outside the repo; public downloads): subtlex/x/SUBTLEXus74286wordstextversion.txt
+  # Word norms for Fig. S5 (outside the repo; public downloads): subtlex/x/SUBTLEXus74286wordstextversion.txt
   # (SUBTLEX-US, Brysbaert & New 2009).
   word_norms: /Users/${USER}/scratch/word_onset_analysis/norms
-  # Tracked tabular data files shipped with the repo (curated denylists, etc.)
-  unrecoverable_sessions_csv: data/unrecoverable_sessions.csv
 
-# Spectral bands consumed by all FC compute functions. Tuples are loaded
-# as `tuple(v)` by project_paths.BANDS.
+# Power bands (compute.py), loaded as tuples by project_paths.BANDS.
 bands:
   alpha:      [8, 13]
-  # AEC-c band; 40 Hz wide so its envelope stays below the 70 Hz carrier (Bedrosian).
-  gamma:      [70, 110]
   # high_gamma: the analysis band (70-150, as Long et al. on this dataset); it
   # contains the 100/120/150 Hz line harmonics (see notch_harmonics_up_to_hz).
   # Sessions below 499 Hz are excluded, so Nyquist >= 249.5 Hz.
   high_gamma: [70, 150]
-  # spectrum: power only -- Cohen's d in 10 log-spaced bins (build_roi_power
-  # FREQ_EDGES) for the t-vs-frequency figures.
-  spectrum:   [5, 100]
 
 # ─── Signal processing constants ──────────────────────────────────────────
-# mt_bandwidth: passed to mne_connectivity.spectral_connectivity_epochs.
-#   null = MNE default (~8*sfreq/n_times). Code_issues #79 recommends 2.
+# mt_bandwidth: alpha power's multitaper bandwidth (compute.band_power,
+#   psd_array_multitaper); null = MNE default.
 # real_data_buffer_ms: ms of REAL adjacent EEG loaded on each side of every
-#   analysis window (riley-thesis value). Resample + notch (and the band-pass +
-#   Hilbert for AEC-c) run on the buffered clip; the buffer is removed before
-#   estimation. With 50 ms the word-off and word-on synchrony clips never share
-#   data (their windows are 100 ms apart). Note: our earlier hg_null simulation
+#   analysis window (riley-thesis value). Resample, notch and the high-gamma
+#   band-pass + Hilbert run on the buffered clip; the buffer is removed before
+#   estimation. Note: our earlier hg_null simulation
 #   (with the 100/120/150 Hz harmonic notches) showed a small null power bias at
 #   50 ms (d ~ -0.08) that vanished at >= 500 ms.
 real_data_buffer_ms: 500
 mt_bandwidth: 2
 
-# Power time course (gamma only; build_roi_power TIMING_MIN_HZ).
-# time_bin_ms: step between bin centres (12 bins over the 600 ms word_on window).
-# mt_window_ms: sliding multitaper window centred on each bin. Neighbouring
-#   windows overlap by half, so read the time course for PEAK LOCATION, not width.
-#   Floor ~100 ms: shorter windows smooth wide enough (NW held at 0.6) to reach
-#   the 58-62 Hz notch and let mains leak into the band.
-time_bin_ms: 50
-mt_window_ms: 100
-
 # resample_hz: target rate (Hz) that helper.get_beh_eeg downsamples every loaded
-#   clip to before notch filtering. 500 Hz keeps Nyquist at 250 Hz so the gamma
-#   amplitude band (up to 110 Hz, bands.gamma) stays below Nyquist with margin.
+#   clip to before notch filtering. 500 Hz keeps Nyquist at 250 Hz, above the
+#   high-gamma band (up to 150 Hz) with margin.
 #   Sessions natively below this rate are excluded upstream (see data_check).
 resample_hz: 500
 
@@ -88,53 +63,34 @@ max_line_harmonic_ratio: 5
 #   data_check's internal QC tolerances stay as constants in data_check.py.
 pair_distance_threshold_mm: 20
 
-# computation_metrics: synchrony metrics build_roi_synchrony can compute: MNE
-# multitaper phase metrics, orthogonalized AEC (aec_c: mne_connectivity
-# envelope_correlation on the bands.gamma Hilbert envelope -- 70-110 Hz keeps the
-# envelope below the carrier, Bedrosian; as riley-thesis).
-computation_metrics: [coh, plv, ppc, ciplv, pli, wpli, aec_c]
-# subtract_erp: subtract each window's across-trial mean (the evoked response)
-#   before synchrony. Off pending a literature-based choice of how to handle
-#   the stimulus-locked component (PI, 2026-10-02).
-subtract_erp: false
-
 # ─── Snakefile ──────────────────────────────────────────────────────────────
 # smokescreen: true -> the plot stages on smokescreen_n_subjects random subjects (seed 0) of the existing
 #   compute cache (no download / compute); figures and tables -> figures.smokescreen/, results.smokescreen/.
 smokescreen: false
 smokescreen_n_subjects: 40
-# One entry per analysis; each gets ROI power and ROI synchrony.
-# Synchrony: ciPLV (lag-insensitive phase) for alpha, AEC-c for high gamma.
-runs:
-  - {band: alpha, metric: ciplv}
-  - {band: high_gamma, metric: aec_c}
 # `snakemake simulations`: config/simulation_config.yaml tags run through the same
 # rules (EEG replaced, real montages/events kept); figures -> <figures>/simulations/<tag>.
-simulations: [hg_null, hg_power_frontal, alpha_lag_frontal, hg_env_frontal, alpha_lag_epoch, hg_env_epoch, leak_frontal]
+simulations: [hg_null, sync_equal, hg_latency, strong]   # null, equal, response null (latency), strong (planted)
 
-# ─── Long et al. 2020 replication (snakemake --config longetal=true) ─────────
-# Everything else follows the defaults above. Outputs: scratch.longetal/,
-# figures.longetal/. Power only (Long ran no synchrony).
-longetal_params:
-  experiments: [FR1]
-  min_word_events: 300       # complete sessions only (25 lists x 12 words)
-  english_only: true         # English wordpool sessions only (FR1 has 13 Spanish sessions)
-  acquisition: monopolar     # + common average reference over the kept contacts
-  depth_reference: car            # car | bipolar (depth leads: adjacent contacts; CAR over grids/strips only)
-  atlases: [ind.region]      # Desikan-Killiany (surface) labels for every contact, as in Long
-  # Unknown in Long's text; defaults = current choice, alternatives piloted:
-  hg_bands: 8                   # 1: one 70-150 band-pass | 8: mean amplitude over 8 log-spaced bands
-  baseline: fixed               # fixed: pre_win | full_isi: each trial's whole blank (prev word offset -> onset)
-  include_incomplete_sessions: true   # true: all sessions of subjects with >=1 complete session
-  include_first_word: true     # true: keep serial position 1 (follows the countdown)
-  envelope_hz: 100           # Hilbert amplitude at the native rate, then -> 100 Hz
-  pre_win: [-750, 0]         # blank screen (ISI is 750-1000 ms)
-  post_win: [0, 1600]        # word on screen
-  t_unit: sample             # responsiveness t over every envelope sample (uncorrected, as Long)
-  min_responsive_per_region: 50
-  exclude_lobes: [limbic, hippocampus, subcortical]   # Long excluded limbic + sublobar electrodes
-  exclude_regions: [posterior cingulate gyrus]       # limbic in Long's atlas (Burke: parietal)
-  combine: word_average      # average each word over sessions, then test (Long); else d_mean
-  runs:
-    - {band: high_gamma, metric: ppc}
-  simulations: [hg_null, hg_power_frontal]
+
+# paper/img/<name>.png <- figures/<path> (Snakefile rule paper; names as paper/draft2.tex includes them)
+paper_figures:
+  fig1b_coverage: study/coverage.png                                   # 1B
+  fig1c_example: study/example_response.png                            # 1C
+  regions_power_latency: timing/regions_power_latency.png              # 2A-B
+  site_power: study/site_power.png                                     # 2C
+  site_latency: study/site_latency.png                                 # 2D
+  variance_components: variance_structure/variance_components.png      # 3
+  fig2c_propagation_shift: timing/propagation_shift.png                # 4A
+  connectivity_latency: timing/connectivity_latency.png                # 4B
+  fig4a_wait_waveforms: timing/wait_waveform_occipital.png             # 5A
+  fig3d_peaklat: timing/isi_power_latency.png                          # 5B
+  prestimulus_state: timing/prestimulus_state.png                      # 5C
+  prestimulus_state_waveforms: timing/prestimulus_state_waveforms.png  # 5D
+  fig4b_recall_model: recall/recall_model.png                          # 6
+  electrode_reliability: variability/electrode_reliability.png         # S1A
+  alpha_hg_across_electrodes: variance_structure/alpha_hg_across_electrodes.png  # S1B
+  figS2_subregion_waveforms: timing/subregion_waveforms.png            # S2
+  fig2b_latency_range: timing/latency_range_waveforms.png              # S3
+  figS3_offset_alignment: timing/offset_alignment.png                  # S4
+  fig4a_word_contrasts: timing/word_contrasts.png                      # S5

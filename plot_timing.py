@@ -1,15 +1,15 @@
-"""plot_timing.py -- high-gamma waveforms and condition contrasts (proposal Figs. 1A-B, 3A-B, 4A-C, S2-S5).
+"""plot_timing.py -- high-gamma waveforms and condition contrasts (Figs. 2A-B, 4, 5, S2-S5).
 
 Events and units as plot_variance_structure.py (event_mask; power in Cohen's d units: minus the session's mean ISI
 power, over the pooled SD). Per responsive electrode (plot_latency.responsive), the average curve of each condition
 of each split (SPLITS); mean +/- SEM across subjects per lobe (or subregion). Latency: cross-correlation
 (xcorr_latency); a latency difference between two conditions = lag of one condition's average curve against the
-other's. Event-by-event connectivity between two responsive electrodes of different regions (3C): r across time of
+other's. Event-by-event connectivity between two responsive electrodes of different regions (4B): r across time of
 the two electrodes' curves of the same event minus that of different events (Pinheiro-Chagas et al. 2024 shuffled the
-trial order; here the exact mean over all pairs of different events). State before the word (4C): per responsive
+trial order; here the exact mean over all pairs of different events). State before the word (5C): per responsive
 electrode and session, the partial r of the event's power with the late-ISI power before it (STATE_MS, after the previous
 word's offset tail, S4), the previous word's power (same list) partialled out, and vice versa; serial-position means
-removed. Waveforms (4D): events split at the session median of late-ISI power at the other half of the
+removed. Waveforms (5D): events split at the session median of late-ISI power at the other half of the
 electrode's region, the word's curve and its previous word's (STATE_LOBES).
 
     python plot_timing.py [--from-pkl] [--seeds N]   (--seeds 200: the held-out splits on 200 random electrode halves)
@@ -42,28 +42,25 @@ from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, SME_MEASURES, ele
 #   held_lat: session median of the event's latency at the other half of the electrode's region
 #   prev_lat: list median of that latency on the previous word of the list (does an event's delay persist? text only)
 #   length, frequency: session median of the word's letters / SUBTLEX-US frequency, English sessions (S5)
-#   state: session median of the event's late-ISI power (STATE_MS) at the other half of the electrode's region (4C);
+#   state: session median of the event's late-ISI power (STATE_MS) at the other half of the electrode's region (5C);
 #     state_prev: the previous word (same list) of those events
 SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",),
           "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",),
           "state": ("both",), "state_prev": ("post",)}
 WORD_SPLITS = {"length": ("long", "short"), "frequency": ("rare", "frequent")}   # S5: a - b
-SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # S3, 3A: a - b
+SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # S3, 4A: a - b
                "prev_lat": ("late", "early")}
-# FR1 / catFR1 design 750-1000 ms (+ screen timing); sessions with > 15% of ISIs beyond are the 800-1200 ms design ("wide")
-ISI_DESIGN_MS, WIDE_SHARE = 1040, 0.15
-# waveform figures: name, split, lobes (one panel each), conditions (None: subregions with >= S2_MIN_SUBJECTS
-# subjects), period, x shifted by the condition's mean ISI (one per panel), legend title
-# name, split, panels' regions, conditions, period, x shift per panel, legend title, printed width in the proposal (in)
-WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", (False,), "ISI", 3.25),    # 4A
+# waveform figures: name, split, panels' regions, conditions (None: subregions with >= S2_MIN_SUBJECTS subjects),
+# period, x shifted by the condition's mean ISI (one per panel), legend title, printed width (in)
+WAVES = [("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", (False,), "ISI", 3.25),    # 5A
          ("offset_alignment", "isi_q", ["occipital"] * 2, ("0", "1", "2", "3"), "pre", (False, True), "ISI", 5.5),    # S4
          ("latency_range_waveforms", "held_lat", fc.LOBES, ("early", "late"), "post", (False,) * 6, "Latency", 6.5),    # S3
          ("subregion_waveforms", "region", fc.LOBES, None, "post", (False,) * 6, "Subjects", 6.5)]                     # S2
 YLAB = "High-gamma power\n(Cohen's d units)"
 S2_MIN_SUBJECTS = 20   # subregions drawn in S2 (descriptive; tests keep fc.MIN_SUBJECTS_ROI)
-STATE_MS, MIN_STATE_EVENTS = (-300, -100), 20   # 4C: late ISI (ms to the word), events per electrode-session
-STATE_LOBES = ("frontal",)   # 4D waveforms: the largest partial r (4C)
-MIN_PAIR_EVENTS, DLAT_BIN_MS = 20, 25   # 3C: events per electrode pair, latency-difference bins
+STATE_MS, MIN_STATE_EVENTS = (-300, -100), 20   # 5C: late ISI (ms to the word), events per electrode-session
+STATE_LOBES = ("frontal",)   # 5D waveforms: the largest partial r (5C)
+MIN_PAIR_EVENTS, DLAT_BIN_MS = 20, 25   # 4B: events per electrode pair, latency-difference bins
 
 
 def connectivity(xa: np.ndarray, xb: np.ndarray, t: np.ndarray) -> float:
@@ -106,12 +103,12 @@ def previous_in_list(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> dict:
     return {"early": prev < median, "late": prev > median}
 
 
-def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndarray, dict]:
+def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndarray, dict, pd.DataFrame, pd.DataFrame]:
     """One row per electrode x split x condition: average curve, mean power, mean ISI; the electrode's mean latency.
-    Also the ISI before every event and each session's median ISI (ISI histogram). Seeds 1.. redraw the electrode halves
+    Also each session's median ISI (Table S1). Seeds 1.. redraw the electrode halves
     (SEED_SPLITS); their curves are only summed per electrode x split x condition (`seed_sums`: (seeds, T) sum, (seeds,)
     sessions), which keeps 200 seeds in ~1 GB."""
-    lobe_of, rows, isis, medians, seed_sums, pairs, state = fc.load_burke_maps(), [], [], [], {}, [], []
+    lobe_of, rows, medians, seed_sums, pairs, state = fc.load_burke_maps(), [], [], {}, [], []
     templates = electrode_templates(save_root)   # one per electrode, over its sessions
     rngs = [np.random.default_rng(s) for s in range(seeds)]
     alpha_dir = power_dir(save_root, "word_on", "alpha")
@@ -126,8 +123,7 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
         x_pre = np.asarray(p["env_lo"], float); x_pre = np.where(usable[..., None], (x_pre - np.nanmean(x_pre, axis=(0, 2))[:, None]) / sd[:, None], np.nan)
         power = np.where(usable, power_response(p), np.nan)
         isi = np.where(in_task, np.asarray(p["blank_ms_hi"], float), np.nan)
-        isis.append(isi[np.isfinite(isi)]); medians.append(np.nanmedian(isi))
-        wide = np.mean(isi[np.isfinite(isi)] > ISI_DESIGN_MS) > WIDE_SHARE
+        medians.append(np.nanmedian(isi))
         lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
         resp = responsive(p) & (lobe != None)  # noqa: E711
         xyz, lead = fc.pair_xyz_lead(fc.dfrow_from_sid(p["sid"]))   # MNI centroid, strip / shaft
@@ -150,7 +146,7 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                 v = np.where(in_task, norms[k].to_numpy(float), np.nan)
                 masks[k] = dict(zip((b, a) if k == "length" else (a, b), halves(v).values()))   # below, above the median
         el_lat = np.nanmean(latency, 0)
-        for a, b in combinations(np.flatnonzero(resp), 2):   # 3C: electrodes of different regions on different leads
+        for a, b in combinations(np.flatnonzero(resp), 2):   # 4B: electrodes of different regions on different leads
             a, b = (a, b) if el_lat[a] <= el_lat[b] else (b, a)   # a: the earlier electrode
             both = usable[:, a] & usable[:, b]
             if lobe[a] != lobe[b] and lead[a] != lead[b] and both.sum() >= MIN_PAIR_EVENTS:
@@ -158,7 +154,7 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                               "dist": np.linalg.norm(xyz[a] - xyz[b]), "r": connectivity(x[both, a], x[both, b], t)})
         t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
         late_isi = np.nanmean(x_pre[..., (t_pre >= STATE_MS[0]) & (t_pre < STATE_MS[1])], -1)   # events x electrodes
-        for c in np.flatnonzero(resp):   # 4C: power with late ISI | previous word's power, and vice versa
+        for c in np.flatnonzero(resp):   # 5C: power with late ISI | previous word's power, and vice versa
             v = pd.DataFrame({"y": power[:, c], "isi": late_isi[:, c], "prev": previous_value(power[:, c], events)})
             v = v.groupby(events["serialpos"].to_numpy()).transform(lambda col: col - col.mean()).dropna()
             if len(v) >= MIN_STATE_EVENTS:
@@ -176,7 +172,7 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                     held_lat = np.nanmean(latency[:, held], 1)
                     el_masks["held_lat"] = halves(held_lat)
                     el_masks["prev_lat"] = previous_in_list(held_lat, events)
-                    if s == 0:   # 4D waveforms: events by late-ISI power at the other half, and their previous words
+                    if s == 0:   # 5D waveforms: events by late-ISI power at the other half, and their previous words
                         el_masks["state"] = halves(np.nanmean(late_isi[:, held], 1), ("low", "high"))
                         el_masks["state_prev"] = {k: previous_value(m.astype(float), events, -1) == 1 for k, m in el_masks["state"].items()}
                 for split, cond_masks in el_masks.items():
@@ -194,10 +190,10 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
                         curve = {"pre": np.nanmean(x_pre[mask, c], 0), "post": post}
                         curve = {"both": np.r_[curve["pre"], post], **curve}[SPLITS[split][0]]
                         rows.append({"sub": str(p["sid"][0]), "el": f"{p['sid'][0]}|{p['labels'][c]}", "lobe": lobe[c],
-                                     "split": split, "cond": cond, "isi": np.nanmean(isi[mask]), "wide": wide, "curve": curve,
+                                     "split": split, "cond": cond, "isi": np.nanmean(isi[mask]), "curve": curve,
                                      "power": np.nanmean(power[mask, c]), "el_lat": el_lat[c],
                                      "cond_lat": np.nanmean(latency[mask, c]), "seed": s})
-    return (pd.DataFrame(rows), {"pre": t_pre, "post": t, "both": np.r_[t_pre, t]}, (np.concatenate(isis), np.array(medians)),
+    return (pd.DataFrame(rows), {"pre": t_pre, "post": t, "both": np.r_[t_pre, t]}, np.array(medians),
             seed_sums, pd.DataFrame(pairs), pd.DataFrame(state))
 
 
@@ -216,35 +212,24 @@ def contrast(d: pd.DataFrame, split: str, a, b, col: str, t: np.ndarray | None =
 
 def main() -> None:
     args, save_root = fc.plot_args(__doc__, join("figures", "timing"), **{
-        "--from-pkl": dict(action="store_true", help="reuse curves.pkl instead of reading the pickles"),
         "--seeds": dict(type=int, default=1, help="random electrode halves (SEED_SPLITS); seed 0 is plotted, all -> "
-                                                  "held_out_seeds.csv, mean over seeds -> held_out_seed_mean.csv")})
+                                                  "held_out_seeds.csv")})
     out = args.out_dir; os.makedirs(out, exist_ok=True)
     tab_dir = dirname(fc.table_path(join(out, "x")))
-    if args.from_pkl:
-        d, times, (isi, medians) = pd.read_pickle(join(tab_dir, "curves.pkl"))
-        pairs = pd.read_csv(join(tab_dir, "connectivity_pairs.csv"))
-        state = pd.read_csv(join(tab_dir, "state_electrodes.csv"))
-    else:
-        d, times, (isi, medians), seed_sums, pairs, state = collect(save_root, args.seeds)
-        pairs.to_csv(join(tab_dir, "connectivity_pairs.csv"), index=False)
-        state.to_csv(join(tab_dir, "state_electrodes.csv"), index=False)
-        if args.seeds > 1:   # how much the held-out splits depend on the random halves
-            lags = []
-            for s in range(args.seeds):   # seed 0 from its rows, the others from the summed curves (same per-electrode mean)
-                rows = d if s == 0 else pd.DataFrame(
-                    [{"sub": el.split("|")[0], "lobe": lb, "el": el, "split": split, "cond": cond, "curve": total[s] / n[s]}
-                     for (el, lb, split, cond), (total, n) in seed_sums.items() if n[s]])
-                lags += [contrast(rows, split, *ab, "lat", times["post"]).assign(seed=s, split=split) for split, ab in SEED_SPLITS.items()]
-            lags = pd.concat(lags, ignore_index=True)
-            seed_stats = pd.concat([fc.roi_stats(g, "lat").assign(seed=s, split=split)
-                                    for (s, split), g in lags.groupby(["seed", "split"])], ignore_index=True)
-            seed_stats.to_csv(join(tab_dir, "held_out_seeds.csv"), index=False)
-            pd.concat([fc.roi_stats(g.groupby(["sub", "lobe", "roi"], as_index=False)["lat"].mean(), "lat").assign(split=split)
-                       for split, g in lags.groupby("split")], ignore_index=True).to_csv(join(tab_dir, "held_out_seed_mean.csv"), index=False)
-            print(seed_stats.groupby(["split", "roi"]).agg(median=("mean", "median"), lo=("mean", lambda v: v.quantile(0.025)),
-                                                           hi=("mean", lambda v: v.quantile(0.975)), sig=("q", lambda q: (q < 0.05).mean())).round(2).to_string())
-        pd.to_pickle((d, times, (isi, medians)), join(tab_dir, "curves.pkl"))
+    d, times, medians, seed_sums, pairs, state = collect(save_root, args.seeds)
+    if args.seeds > 1:   # how much the held-out splits depend on the random halves
+        lags = []
+        for s in range(args.seeds):   # seed 0 from its rows, the others from the summed curves (same per-electrode mean)
+            rows = d if s == 0 else pd.DataFrame(
+                [{"sub": el.split("|")[0], "lobe": lb, "el": el, "split": split, "cond": cond, "curve": total[s] / n[s]}
+                 for (el, lb, split, cond), (total, n) in seed_sums.items() if n[s]])
+            lags += [contrast(rows, split, *ab, "lat", times["post"]).assign(seed=s, split=split) for split, ab in SEED_SPLITS.items()]
+        lags = pd.concat(lags, ignore_index=True)
+        seed_stats = pd.concat([fc.roi_stats(g, "lat").assign(seed=s, split=split)
+                                for (s, split), g in lags.groupby(["seed", "split"])], ignore_index=True)
+        seed_stats.to_csv(join(tab_dir, "held_out_seeds.csv"), index=False)
+        print(seed_stats.groupby(["split", "roi"]).agg(median=("mean", "median"), lo=("mean", lambda v: v.quantile(0.025)),
+                                                       hi=("mean", lambda v: v.quantile(0.975)), sig=("q", lambda q: (q < 0.05).mean())).round(2).to_string())
     subj_curves = d.groupby(["split", "lobe", "cond", "sub"]).agg(
         curve=("curve", lambda c: np.stack(c.to_list()).mean(0)), isi=("isi", "mean"), cond_lat=("cond_lat", "mean"))
 
@@ -253,6 +238,9 @@ def main() -> None:
         fig, axes = plt.subplots(2 if grid else 1, 3 if grid else len(lobes), figsize=(11, 6.4 if split == "region" else 4.6) if grid else (5.5 * len(lobes), 3.8),
                                  sharey=True, layout="constrained", squeeze=False)
         for ax, lb, shift in zip(axes.ravel(), lobes, shifts):
+            if (split, lb) not in subj_curves.index:   # no responsive electrode there (e.g. a simulation)
+                ax.axis("off")
+                continue
             lobe_curves = subj_curves.loc[(split, lb)]
             n_subjects = lobe_curves.index.to_frame(index=False).groupby("cond")["sub"].nunique().sort_values(ascending=False)
             shown = conds or list(n_subjects[n_subjects >= S2_MIN_SUBJECTS].index)
@@ -295,7 +283,7 @@ def main() -> None:
         fc.legible(fig, print_width)
         fig.savefig(join(out, f"{name}.png")); plt.close(fig)
 
-    # 3A: lag of each lobe's late vs early average curve (late - early occipital events) against the lobe's mean latency
+    # 4A: lag of each lobe's late vs early average curve (late - early occipital events) against the lobe's mean latency
     shift_stats = fc.roi_stats(contrast(d, "occ_lat", "late", "early", "lat", times["post"]), "lat")
     shift_stats.to_csv(join(tab_dir, "propagation_shift_stats.csv"), index=False)
     held_stats = fc.roi_stats(contrast(d, "held_lat", "late", "early", "lat", times["post"]), "lat")   # S3: within a region
@@ -321,9 +309,9 @@ def main() -> None:
     ax.axhline(0, color="0.5", lw=0.6)
     ax.set_xlabel("Region's mean latency (ms)"); ax.set_ylabel("Lag of late behind early events (ms)")
     ax.legend(loc="center left", bbox_to_anchor=(1, 0.5))
-    fc.legible(fig, 6.5 * 0.55)   # printed width in the proposal (in), as every proposal figure
+    fc.legible(fig, 6.5 * 0.55)   # printed width in the paper (in)
     fig.savefig(join(out, "propagation_shift.png")); plt.close(fig)
-    # 4B: long - short ISI, power and latency, per electrode
+    # 5B: long - short ISI, power and latency, per electrode
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.4), layout="constrained")
     for ax, measure, label, ylabel in ((axes[0], "power", "Power", "Long − short ISI\n(Cohen's d units)"),
                                        (axes[1], "lat", "Latency", "Long − short ISI (ms)")):
@@ -333,7 +321,7 @@ def main() -> None:
         print(isi_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
     fc.legible(fig, 6.5 * 0.48)
     fig.savefig(join(out, "isi_power_latency.png")); plt.close(fig)
-    # S5: long - short and rare - frequent words (English sessions), power and latency, as 4B
+    # S5: long - short and rare - frequent words (English sessions), power and latency, as 5B
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 2.8), layout="constrained")
     for ax, measure, ylabel in ((axes[0], "power", SME_MEASURES["event_power"]), (axes[1], "lat", SME_MEASURES["latency"])):
         word_stats = {k: fc.roi_stats(contrast(d, k, a, b, measure, times["post"]), measure) for k, (a, b) in WORD_SPLITS.items()}
@@ -341,29 +329,14 @@ def main() -> None:
             stats.to_csv(join(tab_dir, f"word_{k}_{measure}_stats.csv"), index=False)
             print(k, measure); print(stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
         fc.roi_dot_panel(ax, {CONTRASTS[k]: stats for k, stats in word_stats.items()}, ylabel); ax.get_legend().remove()
-    fc.legible(fig, 6.5)   # printed width in the proposal (in)
+    fc.legible(fig, 6.5)   # printed width in the paper (in)
     fig.savefig(join(out, "word_contrasts.png")); plt.close(fig)
-    for design, wide in (("standard", False), ("wide", True)):   # ISI check: is either design driving 4B?
-        for measure in ("power", "lat"):
-            design_stats = fc.roi_stats(contrast(d[d["wide"] == wide], "isi", "long", "short", measure, times["post"]), measure)
-            design_stats.to_csv(join(tab_dir, f"isi_{measure}_{design}_stats.csv"), index=False)
-            print(design, measure); print(design_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
-        print(d[(d["wide"] == wide) & (d["split"] == "isi")].groupby("cond")["isi"].mean().round(0).to_string())
+    print("Table S1, mean ISI of short / long:", d[d["split"] == "isi"].groupby("cond")["isi"].mean().round(0).to_dict())
     print(shift_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
-    print(d[d["split"] == "occ_lat"].groupby(["split", "cond"])["isi"].mean().round(0).to_string())
 
-    # ISI before each event; bins of one 60 Hz screen frame (word timing is frame-locked, finer bins alias)
-    fig, ax = plt.subplots(figsize=(6, 3.8))
-    lo, hi = np.percentile(isi, [0.1, 99.9])   # a few pauses of several seconds would stretch the axis
-    ax.hist(isi[(isi >= lo) & (isi <= hi)], bins=np.arange(lo, hi + 1000 / 60, 1000 / 60), color="0.6", edgecolor="white", lw=0.3)
-    lo95, hi95 = np.percentile(medians, [2.5, 97.5])
-    ax.axvspan(lo95, hi95, color="tab:red", alpha=0.25, lw=0, zorder=3, label=f"95% of session\nmedians ({lo95:.0f}–{hi95:.0f} ms)")
-    ax.axvline(np.median(isi), color="tab:red", ls="--", lw=1, zorder=4, label=f"overall median ({np.median(isi):.0f} ms)")
-    ax.set_xlabel("ISI before the event (ms)"); ax.set_ylabel("Events")
-    ax.legend()
-    fig.tight_layout(); fig.savefig(join(out, "isi_hist.png")); plt.close(fig)
+    print("Table S1, ISI range (95% of session medians):", np.percentile(medians, [2.5, 97.5]).round(0))
 
-    # 4C: state before the word: partial r per electrode (sessions averaged) -> subject x lobe, t vs 0
+    # 5C: state before the word: partial r per electrode (sessions averaged) -> subject x lobe, t vs 0
     by_lobe = state.groupby(["sub", "lobe", "el"]).mean(numeric_only=True).groupby(["sub", "lobe"]).mean().reset_index()
     by_lobe = by_lobe.assign(roi="B-" + by_lobe["lobe"])
     state_stats = {label: fc.roi_stats(by_lobe, k) for k, label in (("isi", "Late ISI power"), ("prev", "Previous word's\nresponse"))}
@@ -374,9 +347,9 @@ def main() -> None:
     fc.roi_dot_panel(ax, state_stats, "r with the response")
     ax.set_ylim(0, ax.get_ylim()[1] * 1.08)   # room for the stars
     ax.get_legend().remove(); fig.legend(*ax.get_legend_handles_labels(), ncol=3, loc="outside upper center")
-    fc.legible(fig, 6.5 * 0.43)   # printed next to 4D
+    fc.legible(fig, 6.5 * 0.43)   # printed next to 5D
     fig.savefig(join(out, "prestimulus_state.png")); plt.close(fig)
-    # 4D waveforms: the word (left) and its previous word (right) by late-ISI power at the other half; one row per region
+    # 5D waveforms: the word (left) and its previous word (right) by late-ISI power at the other half; one row per region
     fig, axes = plt.subplots(len(STATE_LOBES), 2, figsize=(6.5, 3.2 * len(STATE_LOBES)), width_ratios=(1.7, 1),
                              sharey="row", layout="constrained", squeeze=False)
     for row, lb in zip(axes, STATE_LOBES):
@@ -397,7 +370,7 @@ def main() -> None:
     fc.legible(fig, 6.5 * 0.55)
     fig.savefig(join(out, "prestimulus_state_waveforms.png")); plt.close(fig)
 
-    # 3B: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
+    # 4B: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
     # r ~ latency difference + MNI distance, slopes t vs 0
     pairs = pairs.dropna(subset=["dlat", "r"])   # electrodes without a mean latency
     pairs = pairs.assign(bin=np.minimum(pairs["dlat"] // DLAT_BIN_MS, 6) * DLAT_BIN_MS)
@@ -408,7 +381,7 @@ def main() -> None:
     tests = {k: ttest_1samp(v, 0) for k, v in slopes.items()}
     by_bin.assign(**{f"{k}_{m}": v for k, (t_, p_) in tests.items() for m, v in (("mean", slopes[k].mean()), ("t", t_), ("p", p_))},
                   n_slope=len(slopes)).to_csv(join(tab_dir, "connectivity_stats.csv"))
-    print(f"[3B] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
+    print(f"[4B] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
     print("; ".join(f"{k} {slopes[k].mean():.4f} (t = {t_:.2f}, p = {p_:.2g})" for k, (t_, p_) in tests.items()) + f"; {len(slopes)} subjects")
     fig, ax = plt.subplots(figsize=(3.6, 3.2), layout="constrained")
     ax.errorbar(by_bin.index + DLAT_BIN_MS / 2, by_bin["mean"], by_bin["sem"], fmt="o-", color="k", ms=5, lw=1.2)
@@ -417,12 +390,13 @@ def main() -> None:
     fc.legible(fig, 6.5 * 0.4)
     fig.savefig(join(out, "connectivity_latency.png")); plt.close(fig)
 
-    # 1A-B: high-gamma power per subject (all electrodes; plot_boxplots' table) | responsive electrodes' mean latency (violins)
+    # 2A-B: high-gamma power per subject (all electrodes; plot_boxplots' table) | responsive electrodes' mean latency (violins)
     power = pd.read_csv(fc.table_path(join(dirname(out), "burke_roi_power", "roi_power_word_on_high_gamma_per_subject.csv")))
     lat = d[d["split"] == "region"].groupby(["lobe", "el"])["el_lat"].mean().dropna()
-    lat.rename("lat").to_csv(join(tab_dir, "electrode_latency.csv"))   # 1D site map (plot_study_figure)
+    lat.rename("lat").to_csv(join(tab_dir, "electrode_latency.csv"))   # 2D site map (plot_study_figure)
     fig, (ax_p, ax_l) = plt.subplots(1, 2, figsize=(9, 3.4), layout="constrained")
-    fc.roi_panel(ax_p, power, "cohens_d", np.random.default_rng(0), stats=fc.roi_stats(power, "cohens_d"), ylim=(None, 1.0))
+    fc.roi_panel(ax_p, power, "cohens_d", np.random.default_rng(0), ylim=(None, 1.0),
+                 stats=pd.read_csv(fc.table_path(join(dirname(out), "burke_roi_power", "roi_power_word_on_high_gamma_stats.csv"))))
     ax_p.set_ylabel("High-gamma power,\nΔ word (Cohen's d)")
     for label in ax_p.texts:   # roi_panel's region names, rotated as B's
         if label.get_text().replace("-\n", "").lower() in fc.LOBES:
@@ -436,7 +410,7 @@ def main() -> None:
         tick.set_color(fc.LOBE_COLORS[lb])
     ax_l.set_ylabel("Latency of responsive electrodes (ms)")
     fc.legible(fig, 6.5)
-    for k, ax in enumerate((ax_p, ax_l)):   # panel letters as the proposal's \panel: bold Computer Modern, \Large at 11 pt (after legible)
+    for k, ax in enumerate((ax_p, ax_l)):   # panel letters as the paper's \panel: bold Computer Modern, \Large at 11 pt (after legible)
         ax.text(0, 1.06, "AB"[k], transform=ax.transAxes, fontsize=14.4 * fig.get_figwidth() / 6.5, family="cmb10",
                 ha="left", va="bottom")
     fig.savefig(join(out, "regions_power_latency.png")); plt.close(fig)

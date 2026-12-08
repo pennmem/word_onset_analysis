@@ -1,8 +1,5 @@
-"""fc_comparison_functions.py — per-session FC compute + cross-metric aggregation.
-
-Loads per-session EEG + pairs, runs each FC metric, regionalizes to
-(region × region) matrices, aggregates across subjects, computes hub scores
-and bootstrap-evaluated subsample similarity.
+"""fc_comparison_functions.py — shared helpers: per-session clip loading (load_prepost), session
+lists and the parallel compute runner, region mapping, per-region statistics and figure panels.
 
 Third-party stubs are weak, so the unknown-type pyright rules are narrowed to
 warnings; the other strict-mode rules stay on.
@@ -13,7 +10,6 @@ from __future__ import annotations
 from typing import Any, Callable, Iterable, Sequence
 
 import numpy as np
-import numpy.typing as npt
 from scipy.stats import ttest_1samp  # pyright: ignore[reportMissingTypeStubs]
 from scipy.stats import t as tdist  # pyright: ignore[reportMissingTypeStubs]
 from statsmodels.stats.multitest import multipletests  # pyright: ignore[reportMissingTypeStubs]
@@ -28,14 +24,11 @@ import matplotlib.pyplot as plt
 plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "paper.mplstyle"))   # every figure
 
 from misc import *  # noqa: F401,F403
-from mne_connectivity import (  # pyright: ignore[reportMissingTypeStubs]
-    spectral_connectivity_epochs, envelope_correlation)
 
 from project_paths import (
     SCRATCH_DIR as _SCRATCH_DIR,
-    MT_BANDWIDTH, RUN_METRIC, SUBTRACT_ERP,
-    REAL_DATA_BUFFER_MS,
-    TIME_BIN_MS, MT_WINDOW_MS, LONGETAL, get_default,  # noqa: F401 (re-exported to the build scripts)
+    BANDS as bands, MT_BANDWIDTH, REAL_DATA_BUFFER_MS,  # noqa: F401 (compute.py reads them as fc.*)
+    get_default,
 )
 
 root_dir: str = str(_SCRATCH_DIR)
@@ -46,9 +39,6 @@ helper.root_dir = root_dir
 
 from pathlib import Path
 import pickle
-
-NDArrayAny = npt.NDArray[Any]
-
 
 def load_pickle(path: str) -> Any:
     """pickle.load. A session result's `reg_full` is refreshed from the session's
@@ -70,7 +60,7 @@ def session_regions(sub: str, exp: str, sess: str) -> NDArrayAny | None:
     white matter / ventricles stay unlabelled); pairs the database lacks get a neighbour
     label (mni_neighbour_labels)."""
     import recover_labels as rl
-    pairs = helper.get_pairs(pd.Series({"sub": sub, "exp": exp, "sess": int(sess)}))
+    pairs = helper.get_pairs(get_dfrow((sub, exp, sess)))
     if pairs is None:
         return None
     unlabelled_depth = (pairs["type_1"].isin(["D", "UD"]).to_numpy()
@@ -167,9 +157,9 @@ def assert_windows_disjoint(
 def equalize_time_length(*arrays: NDArrayAny) -> tuple[NDArrayAny, ...]:
     """Truncate the last (time) axis of each array to the common minimum length.
 
-    Resolves the #88 off-by-one (e.g. 150 vs 149 samples from inclusive time
-    masks + sub-sample resample grid phase) so paired pre/post epochs carry
-    identical sample counts before FC estimation. Dropped samples are split
+    Resolves an off-by-one (e.g. 150 vs 149 samples from inclusive time
+    masks + sub-sample resample grid phase) so the word-off and word-on clips
+    carry identical sample counts. Dropped samples are split
     SYMMETRICALLY across both ends (floor(d/2) from the start, the remainder
     from the end) so the kept window stays centred; an odd surplus drops the
     extra sample from the end.
@@ -187,35 +177,9 @@ def equalize_time_length(*arrays: NDArrayAny) -> tuple[NDArrayAny, ...]:
     return tuple(out)
 
 
-from project_paths import BANDS as bands
-
-
-def symmetrize_dense(mat: NDArrayAny, diag_value: float = 1.0, eps: float = 1e-12) -> NDArrayAny:
-    '''Creates symmetrical regionxregion matrices if unsymmetrical (mne outputs are lower triangular by default)'''
-    mat = np.asarray(mat)
-    assert mat.ndim == 2 and mat.shape[0] == mat.shape[1]
-    n = mat.shape[0]
-
-    iu = np.triu_indices(n, 1)
-    upper = mat[iu]
-
-    upper_empty = (
-        np.all(~np.isfinite(upper)) or
-        np.nanmax(np.abs(np.nan_to_num(upper))) < eps
-    )
-
-    if upper_empty:
-        out = mat + mat.T         
-    else:
-        out = 0.5 * (mat + mat.T)  
-
-    np.fill_diagonal(out, diag_value)
-    return out
- 
-
 def band_analytic(x: NDArrayAny, sf: float, fmin: float, fmax: float) -> NDArrayAny:
     """Band-pass + Hilbert over the whole (buffered) clip, so the filter edge sits
-    in the buffer (as riley-thesis compute_aec_buffered)."""
+    in the buffer."""
     import mne
     from scipy.signal import hilbert
     from mne.filter import next_fast_len
@@ -223,133 +187,37 @@ def band_analytic(x: NDArrayAny, sf: float, fmin: float, fmax: float) -> NDArray
     n = filtered.shape[-1]
     return hilbert(filtered, N=next_fast_len(n), axis=-1)[..., :n]
 
-
-def compute_aec_c(analytic: NDArrayAny) -> NDArrayAny:
-    """Orthogonalized AEC of a complex analytic signal (trials, ch, time):
-    mne_connectivity.envelope_correlation (pairwise, signed r, as riley-thesis),
-    mean over trials, symmetric, NaN diagonal. |r| > 1 comes from (near-)flat
-    epochs; as in riley-thesis the session is excluded (raises)."""
-    out = np.squeeze(np.asarray(envelope_correlation(
-        analytic, orthogonalize="pairwise", absolute=False, verbose=False).get_data(output="dense")))
-    if out.ndim == 3:
-        out = np.nanmean(out, axis=0)
-    out = symmetrize_dense(out, diag_value=np.nan)
-    if np.any(np.abs(out[np.isfinite(out)]) > 1) or np.isinf(out).any():
-        raise ValueError("AEC-c |r| > 1 (near-flat epochs); session excluded")
-    return out
-
-
-def window_fc(x: NDArrayAny, sf: float, t0: float, win: tuple[float, float], m: str,
-              fmin: float, fmax: float, nw_ms: float,
-              analytic: NDArrayAny | None = None) -> NDArrayAny:
-    """Metric `m` over window `win` (ms) of `x`, whose first sample is at t0 ms.
-    aec_c: from the whole-clip `analytic`; phase metrics: MNE multitaper on the
-    window, bandwidth scaled so the time-bandwidth product equals that of an nw_ms window."""
-    start = int(round((win[0] - t0) * sf / 1000.0))
-    n_samples = int(round((win[1] - win[0]) * sf / 1000.0))
-    if m == "aec_c":
-        return compute_aec_c(analytic[..., start:start + n_samples])
-    return compute_spectral_fc(x[..., start:start + n_samples], sf, method=m, fmin=fmin, fmax=fmax,
-                               bandwidth=MT_BANDWIDTH * nw_ms / (win[1] - win[0]))
-
-FC_MODES = ("multitaper", "hilbert")   # hilbert: power only (longetal)
-POWER_MODE = "hilbert" if LONGETAL else "multitaper"
-
-
-def band_dirname(band: str, fc_mode: str = "multitaper") -> str:
-    """On-disk directory segment for a (band, fc_mode) pair.
-
-    multitaper -> "high_gamma", hilbert -> "high_gamma__hilbert", so the two
-    estimators never overwrite each other's pickles.
-    """
-    if fc_mode not in FC_MODES:
-        raise ValueError(f"fc_mode must be one of {FC_MODES}, got {fc_mode!r}")
-    return band if fc_mode == "multitaper" else f"{band}__{fc_mode}"
-
-
-def compute_spectral_fc(
-    data: NDArrayAny,
-    sfreq: float,
-    method: str,
-    fmin: float,
-    fmax: float,
-    faverage: bool = True,
-    bandwidth: float | None = None,
-) -> NDArrayAny:
-    """MNE multitaper phase connectivity (non-multivariate methods), symmetric
-    (n_ch, n_ch) with a NaN diagonal. bandwidth defaults to config mt_bandwidth."""
-    con = spectral_connectivity_epochs(
-        data, method=method, mode="multitaper",
-        sfreq=sfreq, fmin=fmin, fmax=fmax, faverage=faverage,
-        mt_adaptive=False, mt_bandwidth=bandwidth or MT_BANDWIDTH, n_jobs=1, verbose=False,
-    )
-    out = con.get_data(output="dense")
-    if faverage:
-        out = out[..., 0]
-    out = np.asarray(out)
-    if out.ndim == 2:
-        out = symmetrize_dense(out, diag_value=np.nan)
-    return out
-
-
 # Pre/post spec: PRE_WORD events load at the pre window and WORD events at the
-# post window (disjoint), each widened by the real-data buffer. AEC-c keeps the
-# buffer through the envelope; the phase metrics drop it then equalize lengths.
+# post window (disjoint), each widened by the real-data buffer.
 PREPOST_SPEC: dict[str, dict[str, Any]] = {
-    "word_on": {"pre_type": "PRE_WORD", "post_type": "WORD",
-                "pre_win": (-700.0, -100.0), "post_win": (0.0, 600.0)},
+    "word_on": {"pre_win": (-700.0, -100.0), "post_win": (0.0, 600.0),
+                "post_load_win": (0.0, 1000.0)},   # word-on clip: the stored envelopes span 0-1000 ms
 }
-# 200 ms epochs of the word presentation, each minus the mean of the same-length
-# epochs of the word-off window (the time-resolved synchrony figure).
-# 200 ms windows every 100 ms, 0-1000 ms (stops before the word's offset response at 1600 ms)
-EPOCHS: tuple[tuple[float, float], ...] = tuple((s, s + 200.0) for s in range(0, 801, 100))
-EPOCH_BASELINE: tuple[tuple[float, float], ...] = tuple((s, s + 200.0) for s in range(-700, -100, 200))
-if LONGETAL:   # Long et al.: blank screen vs word on screen
-    PREPOST_SPEC["word_on"].update(pre_win=tuple(map(float, LONGETAL["pre_win"])),
-                                   post_win=tuple(map(float, LONGETAL["post_win"])))
-    if LONGETAL.get("baseline") == "full_isi":   # longest blank; each trial masked to its own blank later
-        PREPOST_SPEC["word_on"]["pre_win"] = (-1000.0, 0.0)
 
 
-def compute_prepost_separate(
-    dfrow: pd.Series, beh: str, events: pd.DataFrame,
-    metric_list: Sequence[str], fmin: float, fmax: float,
-    overlap_mask: NDArrayAny | None, real_data_buffer_ms: float,
-    simulation_tag: str | None = None,
-    load_fn: Any = None,
-) -> dict[str, dict[str, NDArrayAny]]:
-    """Word off vs word on FC from SEPARATE event-locked pre/post loads. The
-    pre-type events (events.attrs['mask'] == False) load at the pre window,
-    post-type (mask == True) at the post window extended to the last EPOCHS end,
-    each widened by a real-data buffer (see below). With config subtract_erp, each
-    window's evoked response (across-trial mean, per channel and sample) is
-    subtracted first. Returns
-    {metric: {baseline, succ, diff, epochs}}: diff = FC(post) - FC(pre); epochs =
-    FC(each EPOCHS window) - mean FC(EPOCH_BASELINE windows), (n_epochs, ch, ch).
-
-    `load_fn(dfrow, events, window, real_data_buffer_ms, simulation_tag)`
-    defaults to get_beh_eeg.
+def load_prepost(dfrow: pd.Series, beh: str, events: pd.DataFrame, real_data_buffer_ms: float,
+                 simulation_tag: str | None = None) -> tuple[Any, Any]:
+    """(word-off clip, word-on clip) from SEPARATE event-locked loads: the pre-type events
+    (events.attrs['mask'] == False) at the pre window, the post-type (mask == True) at post_load_win,
+    each widened by a real-data buffer.
 
     Guards (enforced just before the events are consumed):
       * both POST (mask=True) and PRE (mask=False) groups are present — catches
         stale pre-item-4 event files that lack the PRE_WORD/PRE_REC_WORD copies;
       * PRE and POST share onsets row-for-row (PRE_* are copies of WORD/REC_WORD);
-      * each loaded clip's time axis covers its analysis window (catches a clip
+      * each loaded clip's time axis covers its window (catches a clip
         clipped at the recording boundary).
     """
-    if load_fn is None:
-        load_fn = get_beh_eeg          # module-level (helper.* via star import)
     spec = PREPOST_SPEC[beh]
-    pre_win = tuple(spec["pre_win"]); post_win = tuple(spec["post_win"])
-    assert_windows_disjoint(pre_win, post_win)
-
+    pre_win = tuple(spec["pre_win"]); post_load_win = tuple(spec["post_load_win"])
+    assert_windows_disjoint(pre_win, tuple(spec["post_win"]))
     full_mask = np.asarray(events.attrs["mask"], dtype=bool)   # True=post, False=pre
     if not full_mask.any() or full_mask.all():
         raise ValueError(
             f"{beh}: event file must contain BOTH post (mask=True) and pre "
             f"(mask=False) events; got {int(full_mask.sum())} post / "
             f"{int((~full_mask).sum())} pre. Regenerate events via load_events "
-            f"(needs the PRE_{spec['post_type']} copies) — looks like a "
+            f"(needs the PRE_WORD copies) — looks like a "
             "pre-item-4 event file."
         )
     post_events = events[full_mask].copy(); post_events.attrs = dict(events.attrs)
@@ -362,39 +230,16 @@ def compute_prepost_separate(
     if post_onsets.shape != pre_onsets.shape or not np.array_equal(post_onsets, pre_onsets):
         raise ValueError(
             f"{beh}: PRE and POST events must share onsets row-for-row (PRE_* are "
-            f"copies of {spec['post_type']}); {post_onsets.shape[0]} post vs "
+            f"copies of WORD); {post_onsets.shape[0]} post vs "
             f"{pre_onsets.shape[0]} pre, content mismatch — malformed event file."
         )
 
-    post_load_win = (post_win[0], max(post_win[1], EPOCHS[-1][1]))
-    post_eeg, _ = load_fn(dfrow, post_events, post_load_win, real_data_buffer_ms, simulation_tag)
-    pre_eeg, _ = load_fn(dfrow, pre_events, pre_win, real_data_buffer_ms, simulation_tag)
+    post_eeg, _ = get_beh_eeg(dfrow, post_events, post_load_win, real_data_buffer_ms, simulation_tag)
+    pre_eeg, _ = get_beh_eeg(dfrow, pre_events, pre_win, real_data_buffer_ms, simulation_tag)
     # the buffer extends past the window, so a short axis means boundary clipping
     _assert_time_axis_covers(np.asarray(post_eeg.time), post_load_win[0], post_load_win[1], f"{beh} post")
     _assert_time_axis_covers(np.asarray(pre_eeg.time), pre_win[0], pre_win[1], f"{beh} pre")
-    sf = float(post_eeg.samplerate)
-    post = np.asarray(post_eeg.data, float); pre = np.asarray(pre_eeg.data, float)
-    if SUBTRACT_ERP:
-        post -= post.mean(axis=0, keepdims=True)
-        pre -= pre.mean(axis=0, keepdims=True)
-    arms = {"post": (post, float(post_eeg.time[0])), "pre": (pre, float(pre_eeg.time[0]))}
-    nw_ms = post_win[1] - post_win[0]
-
-    out: dict[str, dict[str, NDArrayAny]] = {}
-    for metric in metric_list:
-        # AEC-c on bands.gamma (70-110 Hz, as riley-thesis): the envelope must stay
-        # below the band's lower edge (Bedrosian), which a 70-150 band violates.
-        analytic = ({arm: band_analytic(x, sf, *bands["gamma"]) for arm, (x, _) in arms.items()}
-                    if metric == "aec_c" else {})
-        def masked_fc(arm: str, win: tuple[float, float]) -> NDArrayAny:
-            x, t0 = arms[arm]
-            return apply_overlap_mask(window_fc(x, sf, t0, win, metric, fmin, fmax, nw_ms,
-                                                analytic.get(arm)), overlap_mask)
-        C_post, C_pre = masked_fc("post", post_win), masked_fc("pre", pre_win)
-        out[metric] = {"baseline": C_pre, "succ": C_post, "diff": C_post - C_pre}
-        epoch_baseline = np.nanmean([masked_fc("pre", w) for w in EPOCH_BASELINE], axis=0)
-        out[metric]["epochs"] = np.stack([masked_fc("post", w) - epoch_baseline for w in EPOCHS])
-    return out
+    return pre_eeg, post_eeg
 
 
 def stars(q):
@@ -409,36 +254,16 @@ def stars(q):
 # =============================================================================
 # ROI analysis layer
 # =============================================================================
-# Shared by the ROI build scripts (build_roi_power.py, build_roi_synchrony.py).
+# Shared by the ROI plot scripts.
 # Nothing here imports the build or plot scripts; the dependency runs one way.
 
-# --- contrast registry -------------------------------------------------------
-# `lo` is the reference arm, `hi` the active one, diff = hi - lo; the names are
-# the saved condition dirs (compute_prepost_separate).
-BEH_CONTRASTS: dict[str, dict[str, str]] = {
-    "word_on": {"beh": "word_on", "lo": "baseline", "hi": "succ",
-                "lo_label": "Word Off", "hi_label": "Word On", "delta_label": "Δ word",
-                "title": "Word Presentation vs Pre-Word"},
-}
-
-
-def contrast(beh: str) -> dict[str, str]:
-    """{lo, hi, lo_label, hi_label, delta_label (hi - lo, for axis labels), title} for `beh`. Raises on an unknown beh."""
-    try:
-        return BEH_CONTRASTS[beh]
-    except KeyError:
-        raise KeyError(
-            f"unknown behavior {beh!r}; known: {list(BEH_CONTRASTS)}") from None
-
-
 # --- Burke ROI vocabulary ----------------------------------------------------
-# 12 Burke ROIs, fixed plotting order (left block then right block), then the 6 with hemispheres
-# pooled ('B-<lobe>', the default of roi_of_reg_full; synchrony keeps L / R).
+# The 6 Burke lobes, hemispheres pooled ('B-<lobe>'), in plotting order.
 LOBES: list[str] = ["frontal", "temporal", "parietal", "occipital", "limbic",
                     "hippocampus"]
-ROI_ORDER: list[str] = [f"{h}-{lobe}" for h in ("L", "R", "B") for lobe in LOBES]
+ROI_ORDER: list[str] = [f"B-{lobe}" for lobe in LOBES]
 
-# Okabe-Ito, one hue per Burke lobe (CVD-safe); hemisphere is carried by x position.
+# Okabe-Ito, one hue per Burke lobe (CVD-safe).
 LOBE_COLORS: dict[str, str] = {
     "frontal": "#0072B2",
     "temporal": "#E69F00",
@@ -455,16 +280,12 @@ def present_rois(tbl: pd.DataFrame) -> list[str]:
 
 
 def roi_color(roi: str) -> Any:
-    """'<H>-<lobe>' -> its lobe colour; right hemisphere a lighter shade of it."""
-    import matplotlib.colors as mcolors
-    rgb = np.array(mcolors.to_rgb(LOBE_COLORS.get(roi.split("-", 1)[1], "0.5")))
-    return tuple(rgb + 0.4 * (1 - rgb)) if roi.startswith("R") else tuple(rgb)
+    """'B-<lobe>' -> its lobe colour."""
+    return LOBE_COLORS.get(roi.split("-", 1)[1], "0.5")
 
 # Minimum subjects per test / drawn ROI; a subject needs only 1 electrode in a
-# region. Simulations (20 subjects) use 5 (resolve_roots).
+# region.
 MIN_SUBJECTS_ROI: int = 30     # region-level tests (ROIs, subregions, bins)
-MIN_SUBJECTS_PAIR: int = 100   # region pairs (epoch network edges and hubs), as riley-thesis
-
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -474,9 +295,9 @@ def load_burke_maps() -> dict[str, str]:
     return lobe_table.set_index("region")["burke_lobe"].to_dict()
 
 
-def roi_of_reg_full(reg_full: Any, lobe_of: dict[str, str], pool: bool = True) -> NDArrayAny:
-    """Map each 'L amygdala' / 'R hippocampus' / nan label to a Burke ROI
-    (e.g. 'B-temporal'; 'R-temporal' with pool=False), or None when the region has no Burke lobe.
+def roi_of_reg_full(reg_full: Any, lobe_of: dict[str, str]) -> NDArrayAny:
+    """Map each 'L amygdala' / 'R hippocampus' / nan label to a Burke ROI, hemispheres
+    pooled (e.g. 'B-temporal'), or None when the region has no Burke lobe.
 
     Region LABELS come from the repo's canonical type-aware cascade
     (helper.regionalize_electrodes_by_type): depths from VOLUMETRIC atlases,
@@ -490,11 +311,7 @@ def roi_of_reg_full(reg_full: Any, lobe_of: dict[str, str], pool: bool = True) -
             continue
         hemi, region = label.split(" ", 1)
         lobe = lobe_of.get(region, "")
-        if LONGETAL and (lobe in LONGETAL.get("exclude_lobes", ())            # Long et al.: no limbic/sublobar
-                         or region in LONGETAL.get("exclude_regions", ())):
-            lobe = ""
-        out.append(f"{'B' if pool else hemi}-{lobe}"
-                   if (lobe in LOBES and hemi in ("L", "R")) else None)
+        out.append(f"B-{lobe}" if (lobe in LOBES and hemi in ("L", "R")) else None)
     return np.array(out, dtype=object)
 
 
@@ -512,18 +329,7 @@ def pair_xyz_lead(dfrow: pd.Series) -> tuple[NDArrayAny, NDArrayAny]:
     return xyz, lead
 
 
-def dfrow_from_sid(sid: Sequence[Any]) -> pd.Series:
-    """Stored `sid` tuple -> the dfrow the loaders expect."""
-    return pd.Series({"sub": str(sid[0]), "exp": str(sid[1]), "sess": int(sid[2])})
-
-
-def electrode_sync(M: Any) -> NDArrayAny:
-    """Per-electrode synchrony: mean over all its partners (as Rao et al. 2025);
-    NaN entries (diagonal, contact-sharing pairs) are skipped."""
-    M = np.asarray(M, float)
-    n_partners = np.isfinite(M).sum(axis=1)
-    return np.where(n_partners > 0, np.nansum(M, axis=1) / np.maximum(n_partners, 1), np.nan)
-
+dfrow_from_sid = get_dfrow   # stored `sid` tuple -> the dfrow the loaders expect
 
 # --- per-ROI statistics ------------------------------------------------------
 def mean_ci(v: Any, conf: float = 0.95) -> tuple[float, float]:
@@ -535,32 +341,20 @@ def mean_ci(v: Any, conf: float = 0.95) -> tuple[float, float]:
     return float(np.mean(v)), float(tdist.ppf(0.5 + conf / 2, v.size - 1) * sem)
 
 
-def roi_stats(
-    tbl: pd.DataFrame, measure: str, roi_order: Sequence[str] | None = None,
-    min_subjects: int | None = None,
-) -> pd.DataFrame:
-    """Per-ROI n / mean / CI / median / IQR + one-sample t vs 0, BH-FDR over ROIs.
+def roi_stats(tbl: pd.DataFrame, measure: str) -> pd.DataFrame:
+    """Per-ROI n / mean / SEM / CI / median / IQR + one-sample t vs 0, BH-FDR over ROIs.
 
-    `tbl` is one row per (subject, ROI). One `ttest_1samp(v, 0)` per ROI, but it
-    means two different things depending on the measure:
-
-      contrast measures (a Cohen's d, a dB change, a saved diff matrix, an r)
-        already difference the two conditions inside each subject, so the
-        one-sample t on them IS the paired t -- the same test the connectivity
-        figures run as ttest_rel(hi, lo).
-      level measures (z-scored power or synchrony in one condition) are not
-        differences and nothing is paired; 0 is simply where that subject's own
-        whole-brain mean sits after the z-score, so the test asks whether the
-        ROI departs from it.
+    `tbl` is one row per (subject, ROI). Every measure is a within-subject contrast
+    (Cohen's d, a lag, an r), so the one-sample t on it is the paired t.
     """
     rows: list[dict[str, Any]] = []
     tested: list[str] = []
     pvals: list[float] = []
-    for roi in roi_order or present_rois(tbl):
+    for roi in present_rois(tbl):
         values = tbl.loc[tbl["roi"] == roi, measure].dropna().to_numpy(float)
         t = p = np.nan
         # t is undefined at zero variance (would return nan + RuntimeWarning)
-        if values.size >= (min_subjects or MIN_SUBJECTS_ROI) and np.std(values, ddof=1) > 0:
+        if values.size >= MIN_SUBJECTS_ROI and np.std(values, ddof=1) > 0:
             res = ttest_1samp(values, 0.0)
             t, p = float(res.statistic), float(res.pvalue)
             tested.append(roi)
@@ -584,36 +378,19 @@ def roi_stats(
     return out.reset_index()
 
 
-def print_roi_stats(st: pd.DataFrame, title: str) -> None:
-    """The per-ROI table every build script prints before drawing."""
-    print(f"\n{title}")
-    print(f"{'ROI':16s} {'#subj':>6} {'mean':>9} {'median':>9} {'t':>7} "
-          f"{'p':>9} {'q':>9}")
-    for _, r in st.iterrows():
-        print(f"{r['roi']:16s} {r['n_subjects']:>6d} {r['mean']:>9.4f} "
-              f"{r['median']:>9.4f} {r['t']:>7.2f} {r['p']:>9.3g} "
-              f"{r['q']:>9.3g}")
-
-
 # --- ROI figures -------------------------------------------------------------
-def _roi_positions(roi_order: Sequence[str], lobes: Sequence[str]) -> list[float]:
-    """x positions: each region's left and right ROI side by side, regions spaced apart
-    (hemispheres pooled: one per region)."""
-    side = {"L": 0.0, "R": 1.0, "B": 0.0}
-    step = 1.3 if all(r[0] == "B" for r in roi_order) else 2.6
-    return [step * list(lobes).index(r.split("-", 1)[1]) + side[r[0]] for r in roi_order]
+def _roi_positions(roi_order: Sequence[str]) -> list[float]:
+    """x positions: one per region, in LOBES order."""
+    return [1.3 * LOBES.index(r.split("-", 1)[1]) for r in roi_order]
 
 
-def _roi_axis_furniture(
-    ax: Any, pos: Sequence[float], roi_order: Sequence[str],
-    lobes: Sequence[str],
-) -> None:
-    """Shared axis dress: 0 line, L / R tick labels, region names (lobe colour) under each pair."""
+def _roi_axis_furniture(ax: Any, pos: Sequence[float], roi_order: Sequence[str]) -> None:
+    """Shared axis dress: 0 line, region names (lobe colour) under each box."""
     ax.axhline(0, color="0.7", lw=0.9, zorder=0)
     ax.set_xlim(min(pos) - 0.7, max(pos) + 0.7)
     ax.set_xticks(list(pos))
-    ax.set_xticklabels([r[0] if r[0] != "B" else "" for r in roi_order], color="0.35")
-    for lobe in lobes:
+    ax.set_xticklabels([""] * len(pos), color="0.35")
+    for lobe in LOBES:
         xs = [x for x, r in zip(pos, roi_order) if r.split("-", 1)[1] == lobe]
         if xs:
             name = "Hippo-\ncampus" if lobe == "hippocampus" else lobe.capitalize()   # fits the compact bars
@@ -622,43 +399,19 @@ def _roi_axis_furniture(
                         fontweight="bold", color=LOBE_COLORS.get(lobe, "k"))
     ax.set_axisbelow(True)
 
-
-def box_dots(ax: Any, data: Sequence[Any], positions: Sequence[float], colors: Sequence[Any],
-             width: float = 0.6, whis: Any = 1.5, seed: int = 0) -> None:
-    """Median/IQR boxes with every value as a jittered dot (roi_panel's style); dot size and
-    alpha shrink as n grows. Empty groups are skipped."""
-    rng = np.random.default_rng(seed)
-    nonempty = [i for i, v in enumerate(data) if len(v)]
-    if not nonempty:
-        return
-    bp = ax.boxplot([np.asarray(data[i], float) for i in nonempty], positions=[positions[i] for i in nonempty],
-                    widths=width, whis=whis, showfliers=False, patch_artist=True,
-                    medianprops=dict(color="0.15", lw=1.6), whiskerprops=dict(color="0.45", lw=1.0),
-                    capprops=dict(color="0.45", lw=1.0))
-    for patch, i in zip(bp["boxes"], nonempty):
-        patch.set(facecolor=colors[i], alpha=0.35, edgecolor=colors[i], linewidth=1.2)
-    for i in nonempty:
-        values = np.asarray(data[i], float)
-        dot_size, dot_alpha = (9, 0.6) if values.size <= 60 else (4, 0.3) if values.size <= 600 else (1.5, 0.12)
-        ax.scatter(positions[i] + rng.uniform(-width / 3, width / 3, values.size), values, s=dot_size,
-                   color=colors[i], alpha=dot_alpha, linewidths=0, zorder=3)
-
-
 def roi_panel(
     ax: Any, tbl: pd.DataFrame, measure: str, rng: Any,
-    roi_order: Sequence[str] | None = None,
-    lobes: Sequence[str] = tuple(LOBES),
     stats: pd.DataFrame | None = None,
     ylim: tuple | None = None,
 ) -> list[float]:
-    """One 12-ROI panel over the per-subject values in `tbl[measure]`:
+    """One region panel over the per-subject values in `tbl[measure]`:
     median/IQR box + 1.5*IQR whiskers + mean diamond + subject points.
     `ylim` (bottom, top; None keeps auto) crops the axis where the data go past it (never
     extends it); stars stay at its edge."""
     data: list[NDArrayAny] = []
     colors: list[str] = []
-    roi_order = roi_order or present_rois(tbl)
-    pos = _roi_positions(roi_order, lobes)
+    roi_order = present_rois(tbl)
+    pos = _roi_positions(roi_order)
     for roi in roi_order:
         data.append(tbl.loc[tbl["roi"] == roi, measure].dropna().to_numpy(float))
         colors.append(roi_color(roi))
@@ -693,7 +446,7 @@ def roi_panel(
         ax.scatter([pos[i]], [float(np.mean(data[i]))], marker="D", s=26,
                    facecolor="white", edgecolor="0.15", linewidths=1.2, zorder=4)
 
-    _roi_axis_furniture(ax, pos, roi_order, lobes)
+    _roi_axis_furniture(ax, pos, roi_order)
     bottom, top = ax.get_ylim()
     if ylim:
         bottom, top = (max(bottom, ylim[0] if ylim[0] is not None else bottom),
@@ -705,34 +458,6 @@ def roi_panel(
         tops=[min(float(np.max(v)), top) if v.size else np.nan for v in data],
         stats=stats)
     return pos
-
-
-def roi_bar_panel(
-    ax: Any, stats: pd.DataFrame, roi_order: Sequence[str] | None = None,
-    lobes: Sequence[str] = tuple(LOBES),
-) -> list[float]:
-    """One 12-ROI panel of bars, across-subject mean +/- SEM (roi_stats), coloured by
-    lobe; FDR stars in a fixed row along the top, n along the bottom."""
-    roi_order = roi_order or present_rois(stats)
-    pos = _roi_positions(roi_order, lobes)
-    stats_by_roi = stats.set_index("roi")
-    for i, roi in enumerate(roi_order):
-        if roi not in stats_by_roi.index or stats_by_roi.loc[roi, "n_subjects"] < MIN_SUBJECTS_ROI:
-            continue
-        row = stats_by_roi.loc[roi]
-        ax.bar(pos[i], row["mean"], yerr=row["sem"], width=0.7, capsize=3, edgecolor="0.15",
-               ecolor="0.2", color=roi_color(roi), zorder=3)
-        ax.annotate(f"{int(row['n_subjects'])}", (pos[i], 0.015), xycoords=("data", "axes fraction"),
-                    ha="center", va="bottom", color="0.45")
-        if stars(float(row["q"])):
-            ax.annotate(stars(float(row["q"])), (pos[i], 0.93), xycoords=("data", "axes fraction"),
-                        ha="center", va="bottom", fontweight="bold")
-    lo, hi = np.nanmin(stats["mean"] - stats["sem"]), np.nanmax(stats["mean"] + stats["sem"])
-    pad = 0.12 * (max(hi, 0) - min(lo, 0))
-    ax.set_ylim(min(lo, 0) - 1.4 * pad, max(hi, 0) + 1.6 * pad)   # room for n and stars
-    _roi_axis_furniture(ax, pos, roi_order, lobes)
-    return pos
-
 
 def legible(fig: Any, print_width_in: float, pt: float = 7, title_pt: float = 8) -> None:
     """One text size across the proposal: every text (labels, ticks, legends, stars) prints at pt points and titles at
@@ -748,15 +473,15 @@ def legible(fig: Any, print_width_in: float, pt: float = 7, title_pt: float = 8)
         fig._suptitle.set_fontsize(title_pt * scale)
 
 
-def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str, lobes: Sequence[str] = tuple(LOBES)) -> None:
+def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str) -> None:
     """Several measures on one axis: one x category per measure ({label: roi_stats table}), in each a
     cluster of lobe dots, across-subject mean +/- SEM, FDR stars above."""
     for k, roi_table in enumerate(stats.values()):
         stats_by_roi = roi_table.set_index("roi")
-        for j, lobe in enumerate(lobes):
+        for j, lobe in enumerate(LOBES):
             if f"B-{lobe}" not in stats_by_roi.index:
                 continue
-            row = stats_by_roi.loc[f"B-{lobe}"]; x = k + (j - (len(lobes) - 1) / 2) * 0.11
+            row = stats_by_roi.loc[f"B-{lobe}"]; x = k + (j - (len(LOBES) - 1) / 2) * 0.11
             ax.errorbar(x, row["mean"], yerr=row["sem"], fmt="o", ms=5, color=LOBE_COLORS[lobe], lw=1.2,
                         label=lobe.capitalize() if k == 0 else None)
             ax.annotate(stars(float(row["q"])), (x, row["mean"] + row["sem"]), textcoords="offset points", xytext=(0, 2),
@@ -787,41 +512,6 @@ def _annotate_counts_and_stars(
                         xytext=(0, 5), ha="center", va="bottom",
                         fontweight="bold", color="k")
 
-
-def roi_figure(
-    panels: Sequence[tuple[str, Callable[[Any], Any]]],
-    out_dir: str, stem: str, height: float = 3.6, width: float = 11, print_width: float | None = None,
-) -> None:
-    """Stack one panel per measure, label each y axis, save .png + .pdf.
-
-    `panels` is [(y-axis label, draw(ax)), ...]."""
-    n = len(panels)
-    fig, axes = plt.subplots(n, 1, figsize=(width, height * n + 0.8))
-    for ax, (ylabel, draw) in zip(np.atleast_1d(axes), panels):
-        draw(ax)
-        ax.set_ylabel(ylabel)
-    if print_width:
-        legible(fig, print_width)
-    fig.tight_layout(rect=(0, 0.02, 1, 0.97))
-
-    os.makedirs(out_dir, exist_ok=True)
-    path = join(out_dir, stem)
-    fig.savefig(f"{path}.png")
-    fig.savefig(f"{path}.pdf")
-    print(f"[saved] {path}.png / .pdf")
-    plt.close(fig)
-
-
-METRIC_LABELS: dict[str, str] = {"coh": "Coherence", "plv": "PLV", "ppc": "PPC", "ciplv": "ciPLV",
-                                  "pli": "PLI", "wpli": "wPLI", "aec_c": "AEC-c"}
-
-
-def band_label(band: str) -> str:
-    """'high_gamma' -> 'High Gamma (70–150 Hz)'."""
-    lo, hi = bands[band]
-    return f"{band.replace('_', ' ').title()} ({lo:g}–{hi:g} Hz)"
-
-
 def table_path(path: str) -> str:
     """Where a table (CSV) belongs: the same path with its first 'figures' directory (or 'figures.<suffix>') replaced
     by 'results', so figures/ holds figures only; the directory is created."""
@@ -833,219 +523,20 @@ def table_path(path: str) -> str:
     out.parent.mkdir(parents=True, exist_ok=True)
     return str(out)
 
-
-def band_stems(out_dir: str, stem: str, suffix: str) -> list[tuple[str, str, str]]:
-    """[(band, its run metric, path)] for each band whose <stem><suffix> file exists
-    in out_dir; stem has a {band} and optionally a {metric} field (config runs)."""
-    out = []
-    for band in bands:
-        metric = RUN_METRIC.get(band, "")
-        path = table_path(join(out_dir, stem.format(band=band, metric=metric) + suffix))
-        if os.path.exists(path):
-            out.append((band, metric, path))
-    return out
-
-
-def band_contrast_figure(out_dir: str, stem: str, col: str, ylabel: str, bars: bool = False,
-                         print_width: float | None = None) -> None:
-    """hi - lo contrast, one row per band whose `<stem>_per_subject.csv` exists
-    (band_stems); `{metric}` in ylabel becomes that band's metric label. Saved as
-    stem without its `_{band}` / `_{metric}` fields; `bars`: bars of the mean +/- SEM
-    (roi_bar_panel) instead of subject distributions, saved with suffix `_sem`."""
-    panels = []
-    for band, metric, path in band_stems(out_dir, stem, "_per_subject.csv"):
-        tbl = pd.read_csv(path)
-        roi_table = roi_stats(tbl, col)
-        panels.append((f"{band_label(band)}\n{ylabel.format(metric=METRIC_LABELS.get(metric, metric))}",
-                       (lambda ax, roi_table=roi_table: roi_bar_panel(ax, roi_table)) if bars else
-                       (lambda ax, tbl=tbl, roi_table=roi_table: roi_panel(ax, tbl, col, np.random.default_rng(0),
-                                                                           stats=roi_table, ylim=(None, 1.0)))))
-    if panels:   # none when no band's run metric has been plotted yet
-        roi_figure(panels, out_dir, stem.replace("_{band}", "").replace("_{metric}", "") + ("_sem" if bars else ""),
-                   print_width=print_width, **(dict(width=6.5, height=2.8) if bars else {}))   # bars: compact, for half-width paper panels
-
-
-def epoch_network_figure(out_dir: str, stem: str, ylabel: str, top_n: int = 5,
-                         max_lw: float = 6.0, only: tuple | None = None, ncols: int | None = None,
-                         tag: str = "") -> None:
-    """Rao et al. 2025 / Solomon et al. 2017 style network per EPOCHS window
-    (columns) for each band with `<stem>_hubs.csv` (rows; band_stems).
-
-    Hubs: regions whose mean on - off change over their connections differs from
-    that over all other connections across subjects (BH-FDR over regions x epochs);
-    red node = positive hub, blue = negative, grey = not a hub. Edges: each hub's
-    `top_n` strongest connections of either sign (ranked by |mean change|, as
-    Rao), from region pairs with >= MIN_SUBJECTS_PAIR subjects; red =
-    synchronized, blue = desynchronized, width proportional to |t| (Solomon).
-    only: bands to draw; ncols: wrap the windows into rows of ncols (legend in a spare
-    cell); tag: appended to the file name."""
-    from matplotlib import patheffects
-    from matplotlib.lines import Line2D
-    from nilearn import plotting
-    band_rows = [(band_label(b), m, path) for b, m, path in band_stems(out_dir, stem, "_hubs.csv")
-                 if only is None or b in only]
-    if not band_rows:
-        return
-    n_epochs = len(EPOCHS)
-    ncol = ncols or n_epochs
-    rows_per_band = -(-n_epochs // ncol)
-    fig, axes = plt.subplots(len(band_rows) * rows_per_band, ncol,
-                             figsize=(2.7 * ncol + 2.5, 3.2 * len(band_rows) * rows_per_band + 0.6), squeeze=False)
-    cell = lambda r, c: axes[r * rows_per_band + c // ncol, c % ncol]
-    for k in range(n_epochs, rows_per_band * ncol):   # spare cells
-        for r in range(len(band_rows)):
-            cell(r, k).axis("off")
-    for r, (row_label, metric, hubs_csv) in enumerate(band_rows):
-        hubs = pd.read_csv(hubs_csv)
-        pairs = pd.read_csv(hubs_csv.replace("_hubs.csv", "_stats.csv")).dropna(subset=["t"])
-        pairs[["a", "b"]] = pairs["roi"].str.split("|", expand=True)
-        pairs = pairs[pairs["a"] != pairs["b"]]
-        centroids = pd.read_csv(hubs_csv.replace("_hubs.csv", "_centroids.csv"), index_col="roi")
-        rois = sorted(centroids.index, key=lambda roi: (ROI_ORDER.index(roi) if roi in ROI_ORDER else 99, roi))
-        roi_index = {roi: i for i, roi in enumerate(rois)}
-        xyz = centroids.loc[rois, ["x", "y", "z"]].to_numpy()
-        many_rois = len(rois) > 12
-        tmax = float(np.nanmax(np.abs(pairs["t"]))) if len(pairs) else 1.0
-        for c, (w0, w1) in enumerate(EPOCHS):
-            hub_t = hubs[(hubs["epoch_ms"] == w0) & (hubs["q"] < 0.05)].set_index("roi")["t"]
-            color = ["red" if hub_t.get(roi, 0) > 0 else "blue" if hub_t.get(roi, 0) < 0 else "0.75" for roi in rois]
-            size = [(30 if many_rois else 90) if roi in hub_t.index else (6 if many_rois else 25) for roi in rois]
-            display = plotting.plot_connectome(np.zeros((len(rois), len(rois))), xyz, axes=cell(r, c),
-                                               display_mode="z", node_color=color, node_size=size,
-                                               node_kwargs={"edgecolors": "black", "linewidths": 0.6},
-                                               colorbar=False, annotate=False)
-            epoch_pairs = pairs[pairs["epoch_ms"] == w0]
-            for hub in hub_t.index:
-                hub_edges = epoch_pairs[(epoch_pairs["a"] == hub) | (epoch_pairs["b"] == hub)]
-                strongest = hub_edges.reindex(hub_edges["mean"].abs().sort_values(ascending=False).index).head(top_n)
-                for _, edge in strongest.iterrows():
-                    if edge["a"] not in roi_index or edge["b"] not in roi_index:
-                        continue
-                    adjacency = np.zeros((len(rois), len(rois)))
-                    adjacency[roi_index[edge["a"]], roi_index[edge["b"]]] = \
-                        adjacency[roi_index[edge["b"]], roi_index[edge["a"]]] = np.sign(edge["mean"])
-                    display.add_graph(adjacency, xyz, node_size=0, edge_cmap="bwr", edge_vmin=-1, edge_vmax=1,
-                                      edge_kwargs={"linewidth": max_lw * abs(edge["t"]) / tmax})
-            if not many_rois:   # shorthand label on top of everything ('L-frontal' -> 'LFr')
-                glass_ax = list(display.axes.values())[0].ax
-                for roi, (px, py, _) in zip(rois, xyz):
-                    hemi, lobe = roi.split("-", 1)
-                    below = lobe == "occipital"   # under the node, away from parietal
-                    glass_ax.text(px, py + (-7 if below else 7), hemi + lobe[:2].title(),
-                                  fontweight="bold", ha="center", va="top" if below else "bottom", zorder=1000,
-                                  path_effects=[patheffects.withStroke(linewidth=2.5, foreground="white")])
-            if r == 0:
-                cell(r, c).set_title(f"{w0:g}–{w1:g} ms")
-        handles = [Line2D([], [], marker="o", ls="", color="red", ms=9, label="Positive hub"),
-                   Line2D([], [], marker="o", ls="", color="blue", ms=9, label="Negative hub"),
-                   Line2D([], [], color="red", lw=3, label="Synchronized"),
-                   Line2D([], [], color="blue", lw=3, label="Desynchronized")]
-        spare = rows_per_band * ncol > n_epochs
-        (cell(r, rows_per_band * ncol - 1) if spare else cell(r, n_epochs - 1)).legend(
-                           handles=handles, loc="center" if spare else "center left",
-                           bbox_to_anchor=(0.5, 0.5) if spare else (1.05, 0.5),
-                           title=ylabel.format(metric=METRIC_LABELS.get(metric, metric)).replace(" (", "\n("))
-        cell(r, 0).text(-0.08, 0.5, row_label, transform=cell(r, 0).transAxes,
-                        rotation=90, ha="right", va="center", multialignment="center")
-    path = join(out_dir, stem.replace("_{band}", "").replace("_{metric}", "") + tag)
-    fig.savefig(f"{path}.png")
-    fig.savefig(f"{path}.pdf")
-    print(f"[saved] {path}.png / .pdf")
-    plt.close(fig)
-
-
-def pretty_roi(name: Any) -> str:
-    """'L-occipital' -> 'L-Occipital'; other labels just get a capital first letter."""
-    label = str(name)
-    if "-" in label and len(label.split("-", 1)[0]) == 1:
-        hemi, rest = label.split("-", 1)
-        return f"{'' if hemi == 'B' else hemi.upper() + '-'}{rest[:1].upper()}{rest[1:]}"
-    return label[:1].upper() + label[1:]
-
-
-def bin_stats(tbl: pd.DataFrame, x: str, y: str, min_subjects: int | None = None,
-              fdr: str = "fdr_bh") -> pd.DataFrame:
-    """Per (ROI, x bin): one-sample t of the subject values `y` vs 0, BH-FDR over
-    ALL roi x bin cells (the family is the whole map). Columns: roi, x, n, mean,
-    sem, ci95 (t-based half-width, fc.mean_ci), t, p, q."""
-    rows = []
-    present = set(tbl["roi"])   # ROIs in plotting order; anything else (ROI pairs) sorted
-    for roi in [r for r in ROI_ORDER if r in present] + sorted(present - set(ROI_ORDER)):
-        roi_rows = tbl[tbl["roi"] == roi]
-        for bin_value in sorted(roi_rows[x].unique()):
-            values = roi_rows.loc[roi_rows[x] == bin_value, y].dropna().to_numpy(float)
-            t = p = np.nan
-            if values.size >= (min_subjects or MIN_SUBJECTS_ROI) and np.ptp(values) > 0:
-                t, p = ttest_1samp(values, 0.0)
-            rows.append({"roi": roi, x: bin_value, "n": values.size,
-                         "mean": float(np.mean(values)) if values.size else np.nan,
-                         "sem": float(np.std(values, ddof=1) / np.sqrt(values.size)) if values.size > 1 else np.nan,
-                         "ci95": mean_ci(values)[1] if values.size > 1 else np.nan,
-                         "t": float(t), "p": float(p)})
-    out = pd.DataFrame(rows)
-    tested = out["p"].notna().to_numpy()
-    out["q"] = np.nan
-    if tested.any():
-        out.loc[tested, "q"] = multipletests(out.loc[tested, "p"].to_numpy(float), method=fdr)[1]
-    return out
-
-
-def lobe_key(fig: Any, y: float = 1.0, fontsize: float = 11) -> None:
-    """One line of lobe names, each in its LOBE_COLORS colour, centred at figure height `y`."""
-    from matplotlib.lines import Line2D
-    fig.legend([Line2D([], [], ls="") for _ in LOBE_COLORS], [lobe.capitalize() for lobe in LOBE_COLORS],
-               labelcolor=list(LOBE_COLORS.values()), loc="lower center", bbox_to_anchor=(0.5, y),
-               ncol=len(LOBE_COLORS), handlelength=0, handletextpad=0, columnspacing=1.5,
-               prop={"size": fontsize, "weight": "bold"})
-
-
-def roi_curve_figure(stats: pd.DataFrame, x: str, path: str, xlabel: str, ylabel: str) -> str:
-    """One small-multiple panel per ROI: mean +/- 95% CI across subjects vs `x`,
-    FDR stars per bin (stats from bin_stats). Saves <path>.png."""
-    rois = [r for r in ROI_ORDER if r in set(stats["roi"])]
-    ncol = 4
-    nrow = int(np.ceil(len(rois) / ncol))
-    fig, axes = plt.subplots(nrow, ncol, figsize=(3.1 * ncol, 2.4 * nrow), sharex=True, sharey=True)
-    axes = np.atleast_1d(axes).ravel()
-    ylim = np.nanmax(np.abs(stats["mean"].to_numpy(float))) * 1.35 or 1.0
-    for ax, roi in zip(axes, rois):
-        roi_rows = stats[stats["roi"] == roi].sort_values(x)
-        xs, mean, ci = (roi_rows[c].to_numpy(float) for c in (x, "mean", "ci95"))
-        color = LOBE_COLORS.get(roi.split("-", 1)[1], "C0")
-        ax.axhline(0, color="0.6", lw=0.8, zorder=1)
-        ax.fill_between(xs, mean - ci, mean + ci, alpha=0.25, lw=0, color=color, zorder=2)
-        ax.plot(xs, mean, lw=1.6, color=color, zorder=3)
-        for xi, qi in zip(xs, roi_rows["q"].to_numpy(float)):
-            if stars(qi):
-                ax.text(xi, ylim * 0.80, stars(qi), ha="center", va="center", zorder=4)
-        ax.set_title(f"{pretty_roi(roi)}  (n={int(np.nanmax(roi_rows['n']))})", color=color,
-                     fontweight="bold")
-        ax.set_ylim(-ylim, ylim)
-    for ax in axes[len(rois):]:
-        ax.axis("off")
-    for ax in axes[-ncol:]:
-        ax.set_xlabel(xlabel)
-    for r in range(nrow):
-        axes[r * ncol].set_ylabel(ylabel)
-    fig.tight_layout()
-    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
-    fig.savefig(f"{path}.png")
-    plt.close(fig)
-    return f"{path}.png"
-
-
 # --- session dispatch ---------------------------------------------------------
 def load_sess_list(
     root_dir_: str, n_sessions: int | None = None,
-    n_subjects: int | None = None,
+    n_subjects: int | None = None, subjects: Sequence[str] | None = None,
 ) -> list[pd.Series]:
     """Included sessions from sess_list_df.json, optionally subset.
 
-    --n-sessions N: the first N rows. --n-subjects K: every session of the first
-    K subjects (so a subject is never half-computed).
+    --subjects: only these. --n-sessions N: the first N rows. --n-subjects K: every
+    session of the first K subjects (so a subject is never half-computed).
     """
     df = (pd.read_json(join(root_dir_, "sess_list_df.json"))
             .query("include == True"))
+    if subjects:
+        df = df[df["sub"].isin(subjects)]
     if n_subjects is not None:
         first_k = df["sub"].drop_duplicates().iloc[:n_subjects]
         df = df[df["sub"].isin(first_k)]
@@ -1093,15 +584,14 @@ def _run_item(args: tuple[Callable[..., Any], Any, dict[str, Any]]) -> tuple[Any
 
 def run_sessions(
     fn: Callable[..., Any], sess_list: Sequence[Any], desc: str,
-    workers: int = 1, collect: bool = False, quiet: bool = False, **kwargs: Any,
-) -> list[Any]:
+    workers: int = 1, quiet: bool = False, **kwargs: Any,
+) -> None:
     """Run `fn(item, **kwargs)` over `sess_list`, `workers` items at a time.
 
     workers=1 runs in this process; more spreads the items over that many
     worker processes (`fn` must then be importable, i.e. live in a .py file).
-    A failing item is reported and skipped, never fatal. collect=True returns
-    each call's result (failures excluded), for callers whose work returns data
-    rather than writing a file. quiet=True drops the per-item [ok] line.
+    A failing item is reported and skipped, never fatal. quiet=True drops the
+    per-item [ok] line.
     """
     from tqdm.auto import tqdm
 
@@ -1114,7 +604,6 @@ def run_sessions(
         pool = None
         results = map(_run_item, jobs)
 
-    out: list[Any] = []
     n_ok, n_err = 0, 0
     # Overwritten each run, one capped line per failure: bounded, and never stale.
     log_path = Path(root_dir, "logs", "_".join(desc.lower().split()) + "_errors.log")
@@ -1124,9 +613,7 @@ def run_sessions(
     for item, res, err in pbar:
         if err is None:
             n_ok += 1
-            if collect:
-                out.append(res)
-            elif not quiet:
+            if not quiet:
                 pbar.write(f"[ok] {res}")
         else:
             n_err += 1
@@ -1138,17 +625,16 @@ def run_sessions(
     if pool is not None:
         pool.shutdown()
     print(f"[{desc}] done: ok={n_ok}, err={n_err}" + (f" (errors: {log_path})" if n_err else ""))
-    return out
 
 
 def run_compute_stage(
     fn: Callable[..., str], desc: str, root_dir_: str,
     n_sessions: int | None = None, n_subjects: int | None = None,
-    workers: int = 1, **kwargs: Any,
+    workers: int = 1, subjects: Sequence[str] | None = None, **kwargs: Any,
 ) -> None:
     """Select the sessions and run `fn` over them."""
     sess_list = load_sess_list(root_dir_, n_sessions=n_sessions,
-                               n_subjects=n_subjects)
+                               n_subjects=n_subjects, subjects=subjects)
     n_subj = len({r["sub"] for r in sess_list})
     print(f"[stage] {len(sess_list)} sessions ({n_subj} subjects)")
     if workers > 1:
@@ -1158,9 +644,6 @@ def run_compute_stage(
 
 def add_common_args(p: Any, compute: bool = True) -> Any:
     """CLI flags shared by the build scripts (paths, subsetting, parallelism)."""
-    p.set_defaults(beh="word_on")
-    p.add_argument("--band", default="alpha",
-                   help="band key in config.yaml (default: alpha = 8-13 Hz)")
     p.add_argument("--root-dir", default=None,
                    help="source data dir; defaults to fc.root_dir (SCRATCH_DIR)")
     p.add_argument("--save-root", default=None,
@@ -1173,6 +656,8 @@ def add_common_args(p: Any, compute: bool = True) -> Any:
     if compute:
         p.add_argument("--n-subjects", type=int, default=None,
                        help="compute all sessions of the first K subjects")
+        p.add_argument("--subjects", nargs="+", default=None,
+                       help="compute only these subjects' sessions (run_streamed.sh: the batch)")
         p.add_argument("--workers", type=int, default=1,
                        help="sessions computed at once in separate processes "
                             "(1 = in this process); budget a few GB of RAM each")
@@ -1186,8 +671,6 @@ def plot_args(doc: str, out_dir: str, **extra: Any) -> tuple[Any, str]:
     p = argparse.ArgumentParser(description=doc.splitlines()[0])
     add_common_args(p, compute=False)
     p.add_argument("--out-dir", default=out_dir)
-    p.add_argument("--min-electrodes", type=int, default=1,
-                   help="min electrodes a subject needs in a region to enter its test")
     for flag, kw in extra.items():
         p.add_argument(flag, **kw)
     args = p.parse_args()
@@ -1196,41 +679,11 @@ def plot_args(doc: str, out_dir: str, **extra: Any) -> tuple[Any, str]:
 
 def resolve_roots(args: Any) -> tuple[str, str]:
     """(root_dir, save_root) from --root-dir / --save-root; point helper at them."""
-    global root_dir, MIN_SUBJECTS_ROI, MIN_SUBJECTS_PAIR
+    global root_dir
     root_dir = args.root_dir or root_dir
-    tag = getattr(args, "simulation_tag", None)   # simulated pickles never share the real cache
-    if tag:   # simulation runs use ~20 subjects
-        MIN_SUBJECTS_ROI = MIN_SUBJECTS_PAIR = 5
+    tag = getattr(args, "simulation_tag", None)   # simulated pickles never share the real cache (full cohort: same thresholds)
     save_root = getattr(args, "save_root", None) or (join(root_dir, "sim", tag) if tag else root_dir)
     helper.root_dir = root_dir
     print(f"[setup] root_dir  = {root_dir}")
     print(f"[setup] save_root = {save_root}")
     return root_dir, save_root
-
-
-def subject_roi_means(
-    per_elec: pd.DataFrame, measures: Sequence[str], min_electrodes: int = 1,
-) -> pd.DataFrame:
-    """Per-electrode measures -> per-(subject, ROI) means; the unit of analysis.
-
-    `per_elec` is one row per (sub, label, roi) with a column per measure. ROIs
-    a subject covers with fewer than `min_electrodes` contacts are dropped.
-    """
-    tbl = (per_elec.groupby(["sub", "roi"])
-                   .agg(n_elec=("label", "size"),
-                        **{m: (m, "mean") for m in measures})
-                   .reset_index())
-    return tbl[tbl["n_elec"] >= min_electrodes].reset_index(drop=True)
-
-
-def write_roi_csvs(
-    out_dir: str, stem: str, tbl: pd.DataFrame, per_elec: pd.DataFrame,
-    stats: dict[str, pd.DataFrame], key: str = "measure",
-) -> None:
-    """The three CSVs every ROI figure ships with: per-subject, per-electrode,
-    and the per-ROI stats for EVERY measure (drawn or not), stacked."""
-    tbl.to_csv(table_path(join(out_dir, f"{stem}_per_subject.csv")), index=False)
-    per_elec.to_csv(table_path(join(out_dir, f"{stem}_per_electrode.csv")), index=False)
-    pd.concat([s.assign(**{key: m}) for m, s in stats.items()]).to_csv(
-        table_path(join(out_dir, f"{stem}_stats.csv")), index=False)
-    print(f"[saved] per-subject / per-electrode / stats CSVs in {table_path(out_dir)}")

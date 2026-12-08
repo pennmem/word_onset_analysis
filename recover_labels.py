@@ -1,6 +1,6 @@
 #!/usr/bin/env python
-# Copied verbatim from Riley's cml_anatomy_standalone (cml_tools branch
-# atlas_prioritization_robustness_check, 4d562e9), 2026-10-21. DB is set by fc.session_regions.
+# From Riley's cml_anatomy_standalone (cml_tools branch atlas_prioritization_robustness_check, 4d562e9),
+# 2026-10-21, unused helpers removed. DB is set by fc.session_regions.
 """Recover whole-brain PAIR labels the DB (pairs.json) silently dropped, from the
 label-extension database (raw imaging-pipeline files cmlreaders cannot load).
 
@@ -16,15 +16,9 @@ the DB label is missing.
 
 Name matching (`norm_pair`/`norm_contact`) splits a pair into its two contacts
 (`split_pair`, hyphen/underscore-safe — see below), UPPERCASES, and sorts them by
-NUMERIC order (lower contact number first). Guarantees / guards:
-  * order-insensitive + case-insensitive + space-insensitive (audited: 0 ambiguous
-    collisions across the dataset; capitalization differs in 78% of matches yet always
-    resolves to a unique label);
-  * `_load` raises RecoveryNormalizationError if two DISTINCT raw names in an imaging
-    file collapse to the same key with conflicting labels (never silently mis-map);
-  * `assert_no_case_collisions` applies the same guard to the CONTACTS/PAIRS (DB) side
-    — raising if two labels differ only by capitalization;
-  * `dedupe_reversed_pairs` keeps the ascending (lower-first) order-variant.
+NUMERIC order (lower contact number first): order-, case- and space-insensitive (audited:
+0 ambiguous collisions across the dataset). `_load` raises RecoveryNormalizationError if
+two DISTINCT raw names in an imaging file collapse to the same key with conflicting labels.
 Hyphenated/underscored contact names are handled: contacts that CONTAIN a hyphen
 ('RP-Thal1', 'RSO-RIP1', 'A-1') are split via the ' - ' imaging delimiter or, in the
 no-space form, by remerging a 4-way '-' split (1+2, 3+4); underscores are never
@@ -34,7 +28,6 @@ nothing — harmless).
 """
 from __future__ import annotations
 
-import collections
 import os
 import re
 
@@ -100,48 +93,6 @@ def norm_contact(name):
     return name.replace(" ", "").upper()
 
 
-def dedupe_reversed_pairs(pair_labels):
-    """Given pair labels, drop reversed-order duplicates — when the same two contacts
-    appear in both orders (e.g. 'LI9-LI10' and 'LI10-LI9'), keep the ASCENDING one
-    (lower contact number first) and drop the higher-first one. Order preserved."""
-    kept = {}
-    for lab in pair_labels:
-        k = norm_pair(lab)
-        contacts = split_pair(lab)
-        ascending = contacts is not None and [c.upper() for c in contacts] == k.split("-")
-        if k not in kept or (ascending and not kept[k][1]):
-            kept[k] = (lab, ascending)
-    return [lab for lab, _ in kept.values()]
-
-
-def _canon_casepreserved(name, is_pair):
-    """Order-normalized but CASE-PRESERVED form (to tell case-only differences apart
-    from mere order differences)."""
-    if not is_pair:
-        return name.replace(" ", "")
-    contacts = split_pair(name)
-    if contacts is None:
-        return name.replace(" ", "")
-    return "-".join(sorted(contacts, key=lambda c: _contact_key(c.upper())))
-
-
-def assert_no_case_collisions(labels, is_pair=True, source="pairs.json"):
-    """Guard the CONTACTS/PAIRS side (not just the imaging file): raise if two labels
-    differ ONLY by capitalization and so collapse to the same normalized key — we could
-    not then tell whether they are the same electrode or two distinct ones. Pure
-    order-variants (same case) do NOT trigger. Returns the labels unchanged if safe."""
-    groups = collections.defaultdict(set)
-    for lab in labels:
-        key = norm_pair(lab) if is_pair else norm_contact(lab)
-        groups[key].add(_canon_casepreserved(lab, is_pair))
-    for key, forms in groups.items():
-        if len(forms) > 1:
-            raise RecoveryNormalizationError(
-                "%s: labels differing only by capitalization map to the same key %r: %s"
-                % (source, key, sorted(forms)))
-    return labels
-
-
 def _load(subj, fname):
     """{normalized name: whole_brain label} from an imaging label file (col1 before '/').
     Raises RecoveryNormalizationError on an ambiguous normalization collision."""
@@ -187,26 +138,3 @@ def recover_pair_label(pair_label, pair_wb, contact_wb):
             if mid in contact_wb and _valid(contact_wb[mid]):
                 return contact_wb[mid], "imaging_midpoint_contact"
     return None, None
-
-
-def fill_pair_wb(pair_label, current_label, pair_wb, contact_wb):
-    """FILL-ONLY recovery (the integration rule): keep a valid existing label untouched
-    and recover ONLY where the current label is missing/invalid. This guarantees no
-    already-valid electrode label is altered.
-    Returns (label, source); source is 'existing_db_label' when the current label is
-    kept, 'imaging_pair_file'/'imaging_midpoint_contact' when recovered, or None if
-    still unrecoverable."""
-    if _valid(current_label):
-        return current_label, "existing_db_label"
-    return recover_pair_label(pair_label, pair_wb, contact_wb)
-
-
-if __name__ == "__main__":
-    # smokescreen on known cases: R1135E (skip-heavy), R1286J (Bug A), R1062J
-    for subj, pairs in [("R1135E", ["LAMYD1-LAMYD3", "LHCD1-LHCD3"]),
-                        ("R1286J", ["LA1-LA2", "LA2-LA3"]),
-                        ("R1062J", ["RA1-RA2", "RF1-RF2"])]:
-        pw, cw = load_pair_wb(subj), load_contact_wb(subj)
-        print(f"{subj}: pair_file entries={len(pw)}, contact_file entries={len(cw)}")
-        for pl in pairs:
-            print(f"    {pl:16s} -> {recover_pair_label(pl, pw, cw)}")

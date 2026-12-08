@@ -7,27 +7,21 @@ parameterised in config/simulation_config.yaml (each on top of pink noise):
 
   hg_power     band-limited noise on every channel; on target-lobe channels the
                band part is scaled by hg_gain from word onset on.
-  osc_lag      sustained oscillation, phases drawn per event from a wrapped normal
-               (target pairs at target_ppc0 pre / target_ppc1 post, all other pairs
-               at global_ppc), every other target channel lagged by phase_lag
-               -> ciPLV (alpha) should rise.
-  hg_envelope  independent band-limited carriers; on post events target
-               channels share a slow amplitude envelope -> AEC-c should rise.
-  leak         zero-lag common source on target channels, post events only
-               (volume conduction) -> ciPLV and AEC-c should stay at 0.
+  oscillation  sustained oscillation on every channel, a random phase per event and
+               channel, the same before and after onset.
+  hg_envelope  independent band-limited carriers; on post events target channels
+               share a slow amplitude envelope (one event-to-event fluctuation per
+               event across the region).
 
-A list of processes (e.g. [osc_lag, hg_envelope]) adds them up. hg_envelope option
-`equal_conditions: true` shares the envelope on pre events too (equal coupling, null).
+A list of processes (e.g. [oscillation, hg_envelope]) adds them up. hg_envelope option
+`equal_conditions: true` shares the envelope on pre events too (equal, null).
 
-Optional `active_ms: [a, b]` restricts the post-onset effect (osc_lag, hg_envelope,
-hg_power) to a <= t < b ms, to test the epoch network's / decoder's timing.
+Optional `active_ms: [a, b]` restricts the post-onset effect (hg_envelope, hg_power)
+to a <= t < b ms.
 
 hg_power options: `onset_ms: {lobe: ms}` starts each target lobe's gain at its own time
 (latency order); `recall_gain` multiplies later-recalled words by a further gain (the
-recall decoder).
-
-Optional `line_amplitude` adds a 60 Hz mains sinusoid (random phase per event,
-shared by all channels), to test the notch filter on line noise.
+recall model).
 
 The random seed is a CRC of the real clip, so reruns reproduce the same signal.
 """
@@ -45,27 +39,11 @@ from ptsa.data.timeseries import TimeSeries  # pyright: ignore[reportMissingType
 from helper import get_pairs, regionalize_electrodes_by_type
 
 NDArrayAny = np.ndarray
-RAMP_MS = 50   # osc_lag: phase transition at the active_ms edges
 _SIM_CONFIG_PATH = Path(__file__).parent / "config" / "simulation_config.yaml"
 
 
-def _load_simulation_parameters() -> dict[str, dict[str, Any]]:
-    """Named parameter sets; each `sweeps` value becomes its own tag `<sweep>_<value>`."""
-    with open(_SIM_CONFIG_PATH) as f:
-        params = yaml.safe_load(f)
-    for name, sweep in params.pop("sweeps", {}).items():
-        for value in sweep["values"]:
-            params[f"{name}_{value}"] = {**sweep["params"], **{key: value for key in sweep["keys"]},
-                                         "sweep": name, "planted": value}
-    return params
-
-
-simulation_parameters = _load_simulation_parameters()
-# {sweep name: [its tags in value order]}, for the Snakefile and plot_recovery.py
-SWEEPS: dict[str, list[str]] = {}
-for _tag, _params in simulation_parameters.items():
-    if "sweep" in _params:
-        SWEEPS.setdefault(_params["sweep"], []).append(_tag)
+with open(_SIM_CONFIG_PATH) as _f:
+    simulation_parameters: dict[str, dict[str, Any]] = yaml.safe_load(_f)   # tag -> parameters
 
 
 def generate_pink_noise(n: int, amplitude: float, exponent: float, n_ref: int = 1000,
@@ -100,21 +78,10 @@ def _channel_lobes(regionalizations: Sequence[Any]) -> NDArrayAny:
                      for region in regionalizations], dtype=object)
 
 
-def _phase_cov(target: NDArrayAny, target_ppc: float, global_ppc: float) -> NDArrayAny:
-    """Wrapped-normal covariance whose pairwise PPC (= exp(-sigma^2)) is target_ppc
-    between target channels and global_ppc otherwise."""
-    ppc = np.where(np.outer(target, target), target_ppc, global_ppc)
-    np.fill_diagonal(ppc, 1.0)
-    var = np.triu(-np.log(ppc), 1)                    # pair phase-difference variance
-    cov = np.full(ppc.shape, var.max()) - (var + var.T) / 2
-    np.linalg.cholesky(cov)                           # raises if not positive definite
-    return cov
-
-
 def replace_w_simulated_EEG(eeg: TimeSeries, dfrow: pd.Series, condition_mask: NDArrayAny,
                             simulation_tag: str, events: pd.DataFrame | None = None) -> TimeSeries:
     """Same shape/coords as `eeg` (time in ms), signal from `simulation_tag`.
-    condition_mask True = post-onset events (osc_lag: target_ppc1), False = pre; `events`
+    condition_mask True = post-onset events, False = pre; `events`
     (indexed by eeg.event) gives correct_recall for `recall_gain`."""
     params = simulation_parameters[simulation_tag]
     np.random.seed(zlib.crc32(np.ascontiguousarray(eeg.data).tobytes()))
@@ -134,32 +101,13 @@ def replace_w_simulated_EEG(eeg: TimeSeries, dfrow: pd.Series, condition_mask: N
             onset_ms = np.array([params.get("onset_ms", {}).get(lb, 0) for lb in lobes])[target]
             gain_on = (t_ms[None, :] >= onset_ms[:, None]) & active[None, :]   # (target ch, time)
             hg[:, target] *= np.where(gain_on, params["hg_gain"], 1.0)
-            if params.get("recall_gain"):   # for the recall decoder
+            if params.get("recall_gain"):   # for the recall model
                 recalled = events.loc[np.asarray(eeg.event), "correct_recall"].fillna(0).to_numpy(bool)
                 hg[np.ix_(recalled, target)] *= np.where(gain_on, params["recall_gain"], 1.0)
             data += hg
-        elif dgp == "osc_lag":
-            # every other target channel lagged: ciPLV sees only the lagged pairs
-            is_post = np.asarray(condition_mask, bool)
-            lag = np.where(target, np.cumsum(target) % 2 * params["phase_lag"], 0.0)
-            # active_ms: target channels move from their outside phases to coupled ones over a
-            # RAMP_MS raised-cosine ramp (a phase jump would leak power out of the band), and
-            # non-target channels keep theirs (a redraw changed alpha power on every channel)
-            ramp = np.ones(t_ms.size)
-            if "active_ms" in params:
-                n_ramp = max(1, int(round(RAMP_MS * float(eeg.samplerate) / 1000)))
-                ramp = np.convolve(np.pad(active.astype(float), n_ramp, mode="edge"), np.hanning(n_ramp) / np.hanning(n_ramp).sum(), "same")[n_ramp:-n_ramp]
-            def draw(key, n):   # (n, n_ch, 1) per-event phases
-                cov = _phase_cov(target, params[key], params["global_ppc"])
-                return (np.random.multivariate_normal(np.zeros(len(cov)), cov, size=n) + lag)[:, :, None]
-            for sel, key in ((~is_post, "target_ppc0"), (is_post, "target_ppc1")):
-                if sel.any():
-                    n = int(sel.sum())
-                    outside, coupled = draw("target_ppc0", n), draw(key, n)
-                    coupled = np.where(target[None, :, None], coupled, outside)
-                    phase = outside + ramp * np.angle(np.exp(1j * (coupled - outside)))
-                    data[sel] += params["osc_amplitude"] * np.cos(2 * np.pi * params["oscillation_frequency"]
-                                                                  * t_ms[None, None, :] / 1000.0 + phase)
+        elif dgp == "oscillation":
+            phase = np.random.uniform(0, 2 * np.pi, (*eeg.shape[:-1], 1))
+            data += params["osc_amplitude"] * np.cos(2 * np.pi * params["oscillation_frequency"] * t_ms / 1000.0 + phase)
         elif dgp == "hg_envelope":
             import mne
             sf = float(eeg.samplerate)
@@ -173,15 +121,8 @@ def replace_w_simulated_EEG(eeg: TimeSeries, dfrow: pd.Series, condition_mask: N
             own_env = env[np.ix_(shared, target)]
             env[np.ix_(shared, target)] = np.where(active, own_env[:, :1], own_env)   # first target channel's envelope
             env /= np.sqrt(2 * params["env_hz"] / sf)   # ~unit variance; a fixed scale, not the clip's own SD
-            # (per-clip scaling made the longer word-on clip's envelope weaker -> AEC-c biased low)
+            # (per-clip scaling made the longer word-on clip's envelope weaker)
             data += params["hg_amplitude"] * carrier * np.exp(params["env_depth"] * env)
-        elif dgp == "leak":
-            is_post = np.asarray(condition_mask, bool)
-            source = _pink((int(is_post.sum()), 1, eeg.shape[-1]), params)
-            data[np.ix_(is_post, target)] += params["leak_gain"] * source
         else:
             raise ValueError(f"unknown data_generating_process {dgp!r}")
-    if params.get("line_amplitude"):   # mains, one phase per event shared by all channels
-        phase = np.random.uniform(0, 2 * np.pi, (eeg.shape[0], 1, 1))
-        data += params["line_amplitude"] * np.sin(2 * np.pi * 60.0 * t_ms[None, None, :] / 1000.0 + phase)
     return eeg.copy(data=data)

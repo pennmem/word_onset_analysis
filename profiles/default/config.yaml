@@ -1,2 +1,10 @@
-# Loaded automatically by snakemake (>=8).
+# Loaded automatically by snakemake (>=8): the one place for parallelism (this machine: 10 cores, 32 GB).
 scheduler: greedy   # default ILP scheduler ships an x86-only solver; fails on Apple Silicon
+cores: 10           # snakemake's total budget; rules run side by side within it
+set-threads:        # per rule -> its script's --workers / --cores
+  compute: 6        # compute.py workers, ~3-5 GB RAM each
+  variance: 3       # parallel R model fits
+  recall: 3
+keep-going: true
+printshellcmds: true
+rerun-incomplete: true

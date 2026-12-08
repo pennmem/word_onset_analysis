@@ -36,43 +36,32 @@ OpenNeuro lists, so the cohort grows as the release is updated.
 ## To run
 
 ```bash
-zsh run_project.sh --dry-run          # what would run (add --smokescreen)
-zsh run_project.sh --smokescreen      # plot stages on 40 random subjects of the existing cache -> *.smokescreen
-zsh run_project.sh                    # full run: sessions -> compute -> proposal figures -> proposal/proposal.pdf
-zsh run_project.sh --target timing    # one stage (and what it needs)
-snakemake paper / simulations --cores 4   # paper figures (on hold) / validity checks -> figures/simulations/
-# add --config longetal=true for the Long et al. 2020 replication (power only) -> *.longetal
+caffeinate -is snakemake                    # everything: compute -> plot stages -> paper/draft2.pdf + simulation composites
+caffeinate -is snakemake paper              # real data only (or: simulations)
+snakemake --config smokescreen=true         # plot stages on 40 random subjects of the existing cache -> *.smokescreen
+snakemake -n                                # dry run
 ```
 
-Proposal stages, in order (Snakefile; each figure's rules in plot_variance_structure.py's docstring):
-`plot_boxplots.py --measure power` (1A), `plot_variance_structure.py` (1B, 2A, 3D, S1B, noise ceilings),
-`--single` (single-subject check), `plot_timing.py` (2B-D, 3A-B, 4A, S2-S3), `--recall` (4), `plot_variability.py` (S1A),
-then the figures are copied to `proposal/img/` and `proposal.tex` is recompiled.
+Cores and per-rule threads: `profiles/default/config.yaml` (loaded automatically; `cores: 10`, compute 6 workers,
+R model fits 3 each). Mac sleep stretches long runs, hence `caffeinate`.
 
-`prepare_sessions.py` writes the session list and per-session artifacts under
-`config.yaml paths.scratch_dir` (default `~/scratch/word_onset_analysis/scratch`,
-outside the repo; longetal runs use `scratch.longetal`).
-Fig. 4's word features read a public norm table from `paths.word_norms` (outside the repo):
-SUBTLEX-US (`subtlex/x/SUBTLEXus74286wordstextversion.txt`, from the subtlexus2.zip download).
-`--subjects` / `--n-subjects` restrict it. Sessions whose 100/120/150 Hz mains
-harmonics exceed 5x their neighbours are excluded (`max_line_harmonic_ratio`).
+Order (Snakefile), for the real data and every simulation tag (`config.yaml simulations`):
+1. `compute`: `run_streamed.sh` lists the sessions, then per batch of 10 subjects downloads the bipolar EEG, runs the
+   data check + events (`prepare_sessions.py`) and `compute.py` for every tag, and deletes the raw EEG (resumable per tag:
+   `<scratch>/logs/stream_done_<tag>.txt`).
+2. plot stages per tag: `power` (plot_boxplots.py) -> `timing` (plot_timing.py, 200 random electrode halves) -> `sites`
+   (plot_study_figure.py); `variance` and `recall` (plot_variance_structure.py + mixed_models.R); `variability`.
+3. `paper`: copies `config.yaml paper_figures` into `paper/img/`, compiles `paper/draft2.tex`; `simulations`:
+   `plot_sim_summary.py`, one composite per paper analysis -> `figures/simulations/`.
 
-Every build script has `--stage compute` (one pickle per session under
-`SCRATCH_DIR/word_on/…`, `--workers N` in parallel) and `--stage plot`
-(figures + CSVs); `--stage both` is the default. Compute is cached on the file
-existing, **not** on the settings that produced it — after changing anything
-upstream (band, notch, buffers, windows) delete the output directory.
+Per-session results are cached on the file existing (and compute.py's VERSION), **not** on the settings that produced
+them: after changing anything upstream (band, notch, buffers, windows) bump VERSION or delete the cache, and move the
+`stream_done_<tag>.txt` files aside. Fig. 6's word features read SUBTLEX-US from `paths.word_norms` (outside the repo).
+Sessions whose mains harmonics exceed 5x their neighbours are excluded (`max_line_harmonic_ratio`).
 
-Simulations (`--simulation-tag`, config/simulation_config.yaml) keep each real
-session's montage and events and replace only the signal, so they exercise the
-whole real pipeline.
+Simulations (`--simulation-tag`, config/simulation_config.yaml) keep each real session's montage and events and
+replace only the signal, so they exercise the whole real pipeline.
 
----
-
-## Figures (word on − word off only)
-
-Each plot stage redraws one figure per analysis with a row per band already
-plotted into its directory (alpha, high gamma), paired t per ROI, BH-FDR.
 ---
 
 ## Defaults
@@ -81,11 +70,9 @@ plotted into its directory (alpha, high gamma), paired t per ROI, BH-FDR.
 |---|---|---|
 | `resample_hz` | 500 | Nyquist 250 Hz |
 | `min_sample_rate_hz` | 499 | sessions below this are excluded upstream |
-| `bands.high_gamma` | 70–150 Hz | Long et al.'s band |
-| `bands.gamma` | 70–110 Hz | AEC-c band |
+| `bands.high_gamma` | 70–150 Hz | 10 Hz Hilbert sub-bands, each over its word-off mean |
+| `bands.alpha` | 8–13 Hz | multitaper (`mt_bandwidth` 2) |
 | `notch_harmonics_up_to_hz` | null | mains fundamental only (as riley-thesis); data_check records harmonic peaks |
-| `mt_bandwidth` | 2 | NW = 0.6 over a 600 ms window |
-| `time_bin_ms` / `mt_window_ms` | 50 / 100 | gamma time course: bin step / sliding window |
 | `real_data_buffer_ms` | 50 | real EEG around each window (riley-thesis), cropped before estimation |
 
 ---
@@ -93,28 +80,27 @@ plotted into its directory (alpha, high gamma), paired t per ROI, BH-FDR.
 ## Layout
 
 ```
-prepare_sessions.py         session list, data check, events (run first)
-compute.py                  per session, one load: alpha + spectrum power (multitaper), high-gamma
-                            power (Hilbert sub-bands, + per-trial envelopes), alpha ciPLV, high-gamma AEC-c
-plot_boxplots.py            power + synchrony per ROI (subject and mean +/- CI versions)
-plot_spectrum.py            t per ROI x frequency bin
-plot_epoch_network.py       200 ms epoch synchrony network (hubs + edges)
-plot_latency.py             shared high-gamma helpers: responsive electrodes, per-event envelope, half-maximum
-plot_variance_structure.py  proposal: variance components, alpha vs high gamma, carry-over, single subjects, SME;
-                            every figure's event rules and power units
-plot_timing.py              proposal: waveforms, latency lags, ISI effects
-plot_variability.py         proposal: electrode test-retest
-mixed_models.R              lme4 fits for the variance, single-subject and recall models
-plot_recovery.py            simulation recovery curves
-build_roi_power.py          Long et al. replication only (legacy, longetal=true)
-
-fc_comparison_functions.py  connectivity estimators, ROI stats, figures, session dispatch
-helper.py                   BIDS EEG / electrode loading, resample + notch, regionalisation
-simulate_eeg.py             synthetic EEG for the validity checks
-cml_data.py                 OpenNeuro listing / download / cache
+Snakefile                   the pipeline (above); profiles/default/config.yaml: cores
+run_streamed.sh             batched download -> data check + events -> compute.py per tag -> delete raw EEG
+prepare_sessions.py         session list, data check, events
 data_check.py               per-session validation -> sess_list_df_data_check.json
-load_events.py  match_events.py  word_on events (+ recall matching for the cohort rule)
-exclusion_log.py            event/session exclusion counts
-misc.py  project_paths.py  ptsa_patches.py   pickles, config constants, PTSA numpy patch
-config/config.yaml          all tunable parameters
+load_events.py              word_on events (+ PRE_WORD copies, recall flags)
+compute.py                  per session, one load: alpha (multitaper) and high-gamma (Hilbert sub-bands, + per-event
+                            envelopes) power pickles
+simulate_eeg.py             synthetic EEG for the bias checks (null, response null, equal, strong)
+plot_boxplots.py            high-gamma Δ word table per region (Fig. 2A)
+plot_timing.py              Figs. 2A-B, 4, 5, S2-S5: waveforms, latency lags, connectivity, ISI and previous-event effects
+plot_study_figure.py        Figs. 1B-C, 2C-D: coverage, example, site maps
+plot_variance_structure.py  Figs. 3, 6, S1B: variance components, recall model, carry-over; every figure's event rules
+mixed_models.R              lme4 fits for the variance and recall models
+plot_variability.py         Fig. S1A: electrode test-retest
+plot_latency.py             responsive electrodes, per-event envelope, half-maximum
+plot_sim_summary.py         the simulations side by side, one composite per paper analysis
+
+fc_comparison_functions.py  clip loading, session lists + parallel runner, region mapping, ROI stats and panels
+helper.py                   BIDS EEG / electrode loading, resample + notch, regionalisation
+recover_labels.py           recovered electrode labels (used on every pickle load)
+cml_data.py                 OpenNeuro listing / download / cache
+misc.py  project_paths.py   pickles, config constants
+config/config.yaml          all tunable parameters + the paper's figure map
 ```
