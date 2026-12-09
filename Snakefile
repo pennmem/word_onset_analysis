@@ -53,17 +53,17 @@ rule power:          # per-subject Δ word table (Fig. 2A, drawn by timing; sim 
     params: fig=fig, sim=sim
     shell: f"{PY} plot_boxplots.py {{params.sim}} --out-dir {{params.fig}}"
 
-rule timing:         # Figs. 2A-B, 4, 5, S2-S5; 200 random electrode halves (held_out_seeds.csv)
+rule timing:         # Figs. 2A-B, 4, 5, S2-S4; random electrode halves averaged over N_SPLITS (plot_variance_structure)
     input: rules.power.output
     output: touch(f"{DONE}/{{tag}}/timing")
     params: fig=fig, sim=sim
-    shell: f"{PY} plot_timing.py --seeds 200 {{params.sim}} --out-dir {{params.fig}}/timing"
+    shell: f"{PY} plot_timing.py {{params.sim}} --out-dir {{params.fig}}/timing"
 
-rule sites:          # Figs. 1B-C, 2C-D (reads timing's electrode latencies)
+rule sites:          # Figs. 1B-C, 2C-D, cohort and responsive counts (reads timing's electrode latencies)
     input: rules.timing.output
     output: touch(f"{DONE}/{{tag}}/sites")
     params: fig=fig, sim=sim
-    shell: f"{PY} plot_study_figure.py --refresh {{params.sim}} --out-dir {{params.fig}}/study"
+    shell: f"{PY} plot_study_figure.py {{params.sim}} --out-dir {{params.fig}}/study"
 
 rule variance:       # Figs. 3, S1B (R fits on every electrode; simulations: 5 per subject and region)
     input: computed

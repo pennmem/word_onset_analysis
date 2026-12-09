@@ -1,7 +1,18 @@
 # On hold / to do
 
 ## On hold
-- **Fig. 5C step at the late-ISI window (2026-12-07).** The other half's curves step up/down exactly at -300 ms: expected from sorting on that window, but halves can hold adjacent bipolar pairs sharing a contact (shared noise). Check: drop held electrodes sharing a contact with the sorted one.
+- **Outlier screen everywhere (2026-12-08; do before the next full plot run).** The 10-MAD event screen
+  (`plot_variance_structure.event_mask`) is applied in every analysis except the responsiveness test
+  (`plot_latency.responsive`, all events) and the Fig. 2C site map (compute's all-event `cohens_d`). Decision: apply
+  it there too (screened events -> responsive electrodes, and 2C d as `power_response` over usable events, at plot
+  time; no compute rerun). Why it matters: without the screen (1.8% of event x electrode values), the smokescreen's
+  Δ word outside occipital moved from slightly negative (temporal -0.042, parietal -0.031, q <= .025) to about 0
+  (q >= .23), and limbic to +0.023 (q = .046): a few extreme events set the sign of a region's mean. Cost: free if
+  done before the next full run (every plot stage reruns anyway for the 200-split averaging); after it, the
+  responsive-electrode stages again (timing ~1 h, sites, recall ~3 h, variance latency fits) for real and every
+  simulation tag. Check whether dropped events coincide across a session's electrodes (artifact signature).
+- **Fig. 5D step at the late-ISI window (2026-12-07).** The other half's curves step up/down exactly at -300 ms: expected from sorting on that window, but halves can hold adjacent bipolar pairs sharing a contact (shared noise). Check: drop held electrodes sharing a contact with the sorted one.
+  - Does bipolar referencing not cancel this already? (2026-12-08) It cancels noise common to a pair's two contacts (reference, far field), not noise local to one contact: contact 4's own noise enters both 3-4 and 4-5 (opposite sign, same power), so it is the montage that makes neighbouring pairs share it. Instantaneous only, so it can make the step inside the sorting window but not the 5D gap 200-400 ms away, nor 5C (each electrode's own late ISI). Same question for every held-out split (4A, 4B) and the connectivity pairs (4C excludes same-lead pairs).
 - **Recall measurement-noise correction (2026-12-07).** One reliability per region (subjects with more electrodes have more reliable means, so their correction is too large); the reliability's own uncertainty is not in the SEs (bootstrap over subjects if asked); limbic latency reliability 0.15, so its corrected +0.17 rests on a noisy reliability; per-coefficient division assumes uncorrelated noise between predictors (cross r between halves 0.01-0.02).
 - **50 Hz harmonic notches (2026-11-20).** `helper.notch_filter` notches 100 and 150 Hz (50 Hz-mains harmonics,
   for Freiburg sites) in every subject, but none of the 361 analysed subjects is from Freiburg: all are 60 Hz US

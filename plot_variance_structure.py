@@ -3,6 +3,7 @@
 Reads compute.py's power pickles (alpha, high gamma). Every figure's rules (event_mask, imported by the other plot
 scripts): scored lists, serial position 2 on (position 1 follows the countdown, with no ISI before it), outlier
 events dropped per electrode (whole-clip high-gamma peak, log event high-gamma or alpha power > OUTLIER_MAD x MAD).
+Random electrode halves: N_SPLITS of them, results averaged over the splits.
 Power: the event's power minus the session's mean ISI power, over the pooled SD of Cohen's d (its mean over events
 is Cohen's d; both constants from all the session's events). Latency: cross-correlation (xcorr_latency).
 
@@ -18,10 +19,10 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      high-gamma response and the one 1 / 2 events back in the same list. Sessions -> electrode -> subject x lobe;
      t vs 0, BH-FDR over lobes (fc.roi_stats).
   4. --recall (Fig. 6; responsive electrodes): recall predicted per region (mixed_models.R predict; logistic, DeHaan's 10 task
-     terms) from the event's high-gamma power, its latency, the ISI length before it and the previous event's power,
-     then the same plus word length and frequency (English sessions); every predictor z-scored within session and
-     region (log-odds per SD). ISI power is left out: it carries the previous event's offset response. Corrected for
-     measurement noise: power and latency estimates (and SEs) over the square root of their split-half reliability
+     terms) from the event's high-gamma power, its latency, the late-ISI power before it (LATE_ISI_MS, after the
+     previous word's offset tail; as Fig. 5C) and the previous event's power, then the same plus word length and
+     frequency (English sessions); every predictor z-scored within session and region (log-odds per SD). Corrected for
+     measurement noise: estimates (and SEs) over the square root of their predictor's split-half reliability
      (recall_reliability; Spearman's correction: log-odds per SD of the region's state).
 -> figures/variance_structure/*.png (tables and model fits: results/variance_structure/)
 
@@ -45,11 +46,12 @@ from tqdm.auto import tqdm
 
 import fc_comparison_functions as fc
 import project_paths
-from compute import _blank_before, power_dir
+from compute import power_dir
 from plot_latency import PEAK_WIN_MS, half_max, response, responsive
 
 BEH = "word_on"
 OUTLIER_MAD = 10
+N_SPLITS = 200   # random electrode halves (Figs. 4A-B, 5D, 6B): every result is the mean over the splits
 LMM_MAX_ELECTRODES = None   # every electrode (a number: at most that many random electrodes per subject and lobe)
 SP_RANGE = (2, np.inf)   # every position but the first (FR1 / catFR1 lists of 12 words, pyFR 15)
 BANDS = {"high_gamma": "High-gamma power", "latency": "High-gamma latency\n(responsive electrodes)"}
@@ -109,6 +111,18 @@ def electrode_templates(save_root: str) -> dict:
     return {el: np.mean(v, 0) for el, v in curves.items()}
 
 
+LATE_ISI_MS = (-300, -100)   # late ISI (ms to the word): after the previous word's offset tail (Fig. S3)
+
+
+def late_isi_power(pkl: dict) -> np.ndarray:
+    """(events, electrodes) high-gamma power in LATE_ISI_MS minus the electrode's mean ISI power, over the pooled SD
+    (Cohen's d units, as power_response)."""
+    env = np.asarray(pkl["env_lo"], float)
+    t = pkl["env_lo_t0_ms"] + pkl["env_step_ms"] * (np.arange(env.shape[-1]) + 0.5)
+    late = np.nanmean(env[..., (t >= LATE_ISI_MS[0]) & (t < LATE_ISI_MS[1])], -1)
+    return (late - np.nanmean(env, axis=(0, 2))) / pooled_sd(np.asarray(pkl["trial_pow_hi"], float), np.asarray(pkl["trial_pow_lo"], float))
+
+
 def power_response(pkl: dict) -> np.ndarray:
     """(events, electrodes) event power minus the session's mean ISI power, over the pooled SD of Cohen's d."""
     on, off = np.asarray(pkl["trial_pow_hi"], float), np.asarray(pkl["trial_pow_lo"], float)
@@ -149,15 +163,11 @@ def xcorr_latency(x: np.ndarray, t: np.ndarray, max_lag_ms: float = 200,
     return template_latency + (best - max_lag) * step, r[np.arange(len(x)), best]
 
 
-def task_columns(w: pd.DataFrame, blank: np.ndarray) -> pd.DataFrame:
-    """Per event: serial position, list, word, blank length (z within session; NaN where it cannot be
-    measured: session median)."""
-    list_num = w["trial"].to_numpy(float)
-    blank_filled = np.where(np.isfinite(blank), blank, np.nanmedian(blank))
+def task_columns(w: pd.DataFrame) -> pd.DataFrame:
+    """Per event: serial position, list, word."""
     item = w["item_name"] if "item_name" in w else w["item"]
-    return pd.DataFrame({"sp": w["serialpos"].to_numpy(int), "list": list_num.astype(int),
-                         "item": item.astype(str).str.upper().to_numpy(),
-                         "blank_z": (blank_filled - blank_filled.mean()) / (blank_filled.std() or 1)})
+    return pd.DataFrame({"sp": w["serialpos"].to_numpy(int), "list": w["trial"].to_numpy(int),
+                         "item": item.astype(str).str.upper().to_numpy()})
 
 
 SME_MEASURES = {"event_power": "Event high-gamma power\n(Cohen's d units)", "latency": "Latency (ms)"}   # Fig. S5 y labels
@@ -191,19 +201,19 @@ def word_norms(items: pd.Series) -> pd.DataFrame:
 
 
 # Fig. 6 recall model: predictor -> x tick label; the brain model, then the same + the word's own features
-PREDICTORS = {"event_power": "Event\npower", "latency": "Latency", "isi_length": "ISI\nlength",
+PREDICTORS = {"event_power": "Event\npower", "latency": "Latency", "late_isi": "Late-ISI\npower",
               "prev_power": "Previous\nevent", "word_length": "Word\nlength", "word_frequency": "Word\nfrequency"}
 RECALL_MODELS = {"brain": list(PREDICTORS)[:4], "word": list(PREDICTORS)}
 
 
 def recall_model_table(tdir: str) -> None:
     """4. Per word event x region: high-gamma power during the event and its latency averaged over the region's
-    responsive electrodes (those given a latency), the previous event's power (same list), ISI length, and word length
+    responsive electrodes (those given a latency), the late-ISI power before it and the previous event's power (same
+    list), and word length
     and frequency (English sessions); each z-scored within session and region -> recall_model.csv (mixed_models.R
     predict)."""
     words = pd.read_csv(join(tdir, "behaviour.csv"))
-    words = words.join(word_norms(words["item"]), on="item").rename(columns={"length": "word_length", "frequency": "word_frequency",
-                                                                          "blank_z": "isi_length"})
+    words = words.join(word_norms(words["item"]), on="item").rename(columns={"length": "word_length", "frequency": "word_frequency"})
     words_by_session = {sess: w.set_index("event") for sess, w in words.groupby("session")}
     rows = []
     for path in tqdm(sorted(glob.glob(join(tdir, "sme", "*.npz"))), desc="recall model"):
@@ -219,7 +229,8 @@ def recall_model_table(tdir: str) -> None:
                 continue
             with np.errstate(all="ignore"):
                 region = session_words.assign(lobe=lobe, event_power=np.nanmean(arrays["event_power"][:, in_lobe], 1),
-                                              latency=np.nanmean(arrays["latency"][:, in_lobe], 1))
+                                              latency=np.nanmean(arrays["latency"][:, in_lobe], 1),
+                                              late_isi=np.nanmean(arrays["late_isi"][:, in_lobe], 1))
             previous = region.set_index(["list", "sp"])["event_power"]
             region["prev_power"] = previous.reindex(pd.MultiIndex.from_arrays([region["list"], region["sp"] - 1])).to_numpy()
             rows.append(region)
@@ -232,16 +243,16 @@ def recall_model_table(tdir: str) -> None:
 
 def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
     """4. Reliability of the recall predictors (region means over responsive electrodes): per session x lobe
-    (>= 2 electrodes), electrodes split into random halves (seed 0), serial-position and list means out; r between the
-    halves' event power and latency (mean of the electrodes' latencies, the predictor). Per lobe: mean r over
-    subjects, Spearman-Brown to the whole region (rel)."""
+    (>= 2 electrodes), electrodes split into N_SPLITS random halves, serial-position and list means out; r between the
+    halves' event power, latency (mean of the electrodes' latencies, the predictor) and late-ISI power, mean over the
+    splits. Per lobe: mean r over subjects, Spearman-Brown to the whole region (rel)."""
     templates, rng, rows = electrode_templates(save_root), np.random.default_rng(0), []
     for pkls, usable in usable_sessions(save_root):
         p = pkls["high_gamma"]; sub = str(p["sid"][0])
         task = session_events(p)[["serialpos", "trial"]].to_numpy()
         lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
         curves, t = response(p); curves[~usable] = np.nan
-        power = np.where(usable, power_response(p), np.nan)
+        power, late = (np.where(usable, f(p), np.nan) for f in (power_response, late_isi_power))
         latency, tmp = np.full(power.shape, np.nan), {}
         for c in np.flatnonzero(responsive(p) & (lobe != None) & (usable.sum(0) >= 20)):  # noqa: E711
             tmp[c] = templates.get(f"{sub}|{p['labels'][c]}")
@@ -250,17 +261,20 @@ def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
             els = [c for c in tmp if lobe[c] == lb and np.isfinite(latency[:, c]).any()]
             if len(els) < 2:
                 continue
-            halves = {}
-            for h, cs in enumerate(np.array_split(rng.permutation(els), 2)):
-                with np.errstate(all="ignore"):
-                    halves[h] = pd.DataFrame({"event_power": np.nanmean(power[:, cs], 1), "latency": np.nanmean(latency[:, cs], 1),
-                                              "sp": task[:, 0], "list": task[:, 1]})
-            for m in ("event_power", "latency"):
-                a, b = (d[m] - d.groupby("sp")[m].transform("mean") for d in (halves[0], halves[1]))
-                a, b = (v - v.groupby(halves[0]["list"]).transform("mean") for v in (a, b))
-                ok = a.notna() & b.notna()
-                if ok.sum() >= 50:
-                    rows.append({"subject": sub, "lobe": lb, "measure": m, "r": np.corrcoef(a[ok], b[ok])[0, 1]})
+            in_half = np.zeros((N_SPLITS, len(els)), bool)   # splits x electrodes: half 0
+            for k in range(N_SPLITS):
+                in_half[k, rng.permutation(len(els))[:(len(els) + 1) // 2]] = True
+            for m, v in (("event_power", power), ("latency", latency), ("late_isi", late)):
+                ok_v, halves = np.isfinite(v[:, els]), []
+                for h in (in_half, ~in_half):   # (events, splits) half means, serial-position then list means out
+                    with np.errstate(all="ignore"):
+                        hm = pd.DataFrame(np.where(ok_v, v[:, els], 0) @ h.T / (ok_v @ h.T.astype(float)))
+                    hm = hm - hm.groupby(task[:, 0]).transform("mean")
+                    halves.append((hm - hm.groupby(task[:, 1]).transform("mean")).to_numpy())
+                ok = np.isfinite(halves[0]) & np.isfinite(halves[1])
+                r = [np.corrcoef(halves[0][ok[:, k], k], halves[1][ok[:, k], k])[0, 1] for k in range(N_SPLITS) if ok[:, k].sum() >= 50]
+                if r:
+                    rows.append({"subject": sub, "lobe": lb, "measure": m, "r": np.mean(r)})
     per_subject = pd.DataFrame(rows).groupby(["lobe", "measure", "subject"])["r"].mean()
     out = per_subject.groupby(["lobe", "measure"]).agg(r_half="mean", sem_half="sem", n_subjects="size").reset_index()
     return out.assign(rel=lambda d: 2 * d["r_half"] / (1 + d["r_half"]),   # SEM through Spearman-Brown (delta method)
@@ -270,7 +284,8 @@ def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
 def recall_model_figure(tdir: str, out_dir: str) -> None:
     """4. Fig. 6 (recall_model.png): A, log-odds of recall per SD of each predictor of the brain model (word identity and
     task controlling for the item and task terms), per region, corrected for measurement noise (estimate +/- SE over
-    the square root of the reliability; Wald z on the observed estimate, BH-FDR over regions); B, the reliability of power and latency
+    the square root of the reliability; Wald z on the observed estimate, BH-FDR over regions); B, the reliability of power, latency
+    and late-ISI power
     (mean +/- SEM over subjects). The word model (+ word length and frequency) is a supplement check, in
     recall_model_stats.csv."""
     fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
@@ -284,10 +299,10 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
     reliability = pd.read_csv(join(tdir, "recall_reliability.csv")).assign(roi=lambda d: "B-" + d["lobe"], mean=lambda d: d["rel"],
                                                                           sem=lambda d: d["rel_sem"], q=np.nan)
-    fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.0), width_ratios=(2.4, 1), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.0), width_ratios=(2, 1.3), layout="constrained")
     brain = fixed[fixed["model"] == "brain"].assign(mean=lambda d: d["est_corrected"], sem=lambda d: d["se_corrected"])
     fc.roi_dot_panel(axes[0], {PREDICTORS[k]: brain[brain["term"] == k] for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
-    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency")}, "Reliability")
+    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency", "late_isi")}, "Reliability")
     axes[1].set_ylim(0, 1)
     handles, labels = axes[0].get_legend_handles_labels()
     for ax in axes:
@@ -322,7 +337,6 @@ def main() -> None:
             hg_pkl, alpha_pkl = (fc.load_pickle(str(files[band][fname])) for band in ("high_gamma", "alpha"))
             sub, sess = str(hg_pkl["sid"][0]), str(hg_pkl["sid"])
             events = fc.load_events(fc.dfrow_from_sid(hg_pkl["sid"]), BEH)
-            blank = _blank_before(events)[np.asarray(events.attrs["mask"], bool)]   # on all words: position 2 follows position 1
             events = events[np.asarray(events.attrs["mask"], bool)]
             if len(events) != len(np.asarray(hg_pkl["trial_pow_hi"])):
                 continue
@@ -332,11 +346,11 @@ def main() -> None:
             alpha_resp, hg_resp = power_response(alpha_pkl), power_response(hg_pkl)   # mean over events: Cohen's d
             use, kept = event_mask(events, hg_pkl, alpha_pkl)
             curves[~kept] = np.nan; alpha_resp[~kept] = np.nan; hg_resp[~kept] = np.nan
-            task = task_columns(events, blank)
+            task = task_columns(events)
             is_resp = responsive(hg_pkl)
             if args.recall:
                 usable = use[:, None] & kept
-                latency = np.full(hg_resp.shape, np.nan)
+                latency, late = np.full(hg_resp.shape, np.nan), np.where(kept, late_isi_power(hg_pkl), np.nan)
                 for c in np.flatnonzero(is_resp & (lobe != None)):  # noqa: E711
                     if usable[:, c].sum() >= 20:
                         latency[usable[:, c], c] = xcorr_latency(curves[usable[:, c], c], t, tmp=templates.get(f"{sub}|{hg_pkl['labels'][c]}"))[0]
@@ -346,7 +360,7 @@ def main() -> None:
                 np.savez(join(tdir, "sme", fname.replace("_power.pkl", ".npz")), session=sess, subject=sub,
                          event=np.flatnonzero(use), lobe=lobe[in_lobe].astype(str),
                          **{k: v[use][:, in_lobe].astype(np.float32) for k, v in
-                            (("event_power", hg_resp), ("latency", latency))})
+                            (("event_power", hg_resp), ("latency", latency), ("late_isi", late))})
                 continue
             sp, list_num = task["sp"].to_numpy(), task["list"].to_numpy()
             for c in np.flatnonzero(lobe != None):  # noqa: E711

@@ -55,8 +55,8 @@ if (mode == "variance") {
   suppressMessages(library(parallel))
   words <- add_terms(fread(file.path(path, "recall_model.csv")))
   task_terms <- gsub("\\s*\\+ \\(1 \\| (electrode|elsess|event)\\)", "", rand)
-  predictors <- list(brain = "event_power + latency + isi_length + prev_power",
-                     word = "event_power + latency + isi_length + prev_power + word_length + word_frequency")
+  predictors <- list(brain = "event_power + latency + late_isi + prev_power",
+                     word = "event_power + latency + late_isi + prev_power + word_length + word_frequency")
   jobs <- CJ(lobe = unique(words$lobe), model = names(predictors))
   fits <- mclapply(seq_len(nrow(jobs)), function(i) {
     rows <- words[lobe == jobs$lobe[i]]

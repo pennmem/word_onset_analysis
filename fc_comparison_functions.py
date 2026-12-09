@@ -279,12 +279,6 @@ def present_rois(tbl: pd.DataFrame) -> list[str]:
     return [r for r in ROI_ORDER if r in set(tbl["roi"])]
 
 
-def roi_color(roi: str) -> Any:
-    """'B-<lobe>' -> its lobe colour."""
-    return LOBE_COLORS.get(roi.split("-", 1)[1], "0.5")
-
-# Minimum subjects per test / drawn ROI; a subject needs only 1 electrode in a
-# region.
 MIN_SUBJECTS_ROI: int = 30     # region-level tests (ROIs, subregions, bins)
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -379,86 +373,6 @@ def roi_stats(tbl: pd.DataFrame, measure: str) -> pd.DataFrame:
 
 
 # --- ROI figures -------------------------------------------------------------
-def _roi_positions(roi_order: Sequence[str]) -> list[float]:
-    """x positions: one per region, in LOBES order."""
-    return [1.3 * LOBES.index(r.split("-", 1)[1]) for r in roi_order]
-
-
-def _roi_axis_furniture(ax: Any, pos: Sequence[float], roi_order: Sequence[str]) -> None:
-    """Shared axis dress: 0 line, region names (lobe colour) under each box."""
-    ax.axhline(0, color="0.7", lw=0.9, zorder=0)
-    ax.set_xlim(min(pos) - 0.7, max(pos) + 0.7)
-    ax.set_xticks(list(pos))
-    ax.set_xticklabels([""] * len(pos), color="0.35")
-    for lobe in LOBES:
-        xs = [x for x, r in zip(pos, roi_order) if r.split("-", 1)[1] == lobe]
-        if xs:
-            name = "Hippo-\ncampus" if lobe == "hippocampus" else lobe.capitalize()   # fits the compact bars
-            ax.annotate(name, (float(np.mean(xs)), 0), xycoords=("data", "axes fraction"),
-                        xytext=(0, -22), textcoords="offset points", ha="center", va="top",
-                        fontweight="bold", color=LOBE_COLORS.get(lobe, "k"))
-    ax.set_axisbelow(True)
-
-def roi_panel(
-    ax: Any, tbl: pd.DataFrame, measure: str, rng: Any,
-    stats: pd.DataFrame | None = None,
-    ylim: tuple | None = None,
-) -> list[float]:
-    """One region panel over the per-subject values in `tbl[measure]`:
-    median/IQR box + 1.5*IQR whiskers + mean diamond + subject points.
-    `ylim` (bottom, top; None keeps auto) crops the axis where the data go past it (never
-    extends it); stars stay at its edge."""
-    data: list[NDArrayAny] = []
-    colors: list[str] = []
-    roi_order = present_rois(tbl)
-    pos = _roi_positions(roi_order)
-    for roi in roi_order:
-        data.append(tbl.loc[tbl["roi"] == roi, measure].dropna().to_numpy(float))
-        colors.append(roi_color(roi))
-
-    drawn = [i for i, v in enumerate(data) if v.size >= MIN_SUBJECTS_ROI]
-
-    if drawn:          # boxplot([]) raises in matplotlib >= 3.9
-        bp = ax.boxplot([data[i] for i in drawn],
-                        positions=[pos[i] for i in drawn],
-                        widths=0.62, showfliers=False, patch_artist=True,
-                        medianprops=dict(color="0.15", lw=1.6),
-                        whiskerprops=dict(color="0.45", lw=1.0),
-                        capprops=dict(color="0.45", lw=1.0))
-        for patch, i in zip(bp["boxes"], drawn):
-            patch.set_facecolor(colors[i])
-            patch.set_alpha(0.35)
-            patch.set_edgecolor(colors[i])
-            patch.set_linewidth(1.4)
-
-    # subject points first, so the estimate sits on top; smaller and fainter at
-    # the full 120-290 subjects per ROI.
-    n_max = max((v.size for v in data), default=0)
-    dot_size, dot_alpha = (9, 0.55) if n_max <= 40 else (4, 0.25)
-    for i, values in enumerate(data):
-        if values.size == 0:
-            continue
-        jittered_x = pos[i] + rng.uniform(-0.16, 0.16, values.size)
-        ax.scatter(jittered_x, values, s=dot_size, color=colors[i], alpha=dot_alpha, linewidths=0,
-                   zorder=3)
-
-    for i in drawn:
-        ax.scatter([pos[i]], [float(np.mean(data[i]))], marker="D", s=26,
-                   facecolor="white", edgecolor="0.15", linewidths=1.2, zorder=4)
-
-    _roi_axis_furniture(ax, pos, roi_order)
-    bottom, top = ax.get_ylim()
-    if ylim:
-        bottom, top = (max(bottom, ylim[0] if ylim[0] is not None else bottom),
-                       min(top, ylim[1] if ylim[1] is not None else top))
-        ax.set_ylim(bottom, top)
-    _annotate_counts_and_stars(
-        ax, pos, roi_order,
-        n=[v.size for v in data],
-        tops=[min(float(np.max(v)), top) if v.size else np.nan for v in data],
-        stats=stats)
-    return pos
-
 def legible(fig: Any, print_width_in: float, pt: float = 7, title_pt: float = 8) -> None:
     """One text size across the proposal: every text (labels, ticks, legends, stars) prints at pt points and titles at
     title_pt once the figure is printed print_width_in inches wide."""
@@ -490,27 +404,6 @@ def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str) -> None:
     ax.set_ylabel(ylabel)
     ax.legend(loc="best")
 
-
-def _annotate_counts_and_stars(
-    ax: Any, pos: Sequence[float], roi_order: Sequence[str],
-    n: Sequence[int], tops: Sequence[float], stats: pd.DataFrame | None,
-) -> None:
-    """n inside the axes at the bottom, FDR stars just past each ROI's estimate."""
-    stats_by_roi = None if stats is None else stats.set_index("roi")
-    for i, roi in enumerate(roi_order):
-        if not n[i]:
-            continue
-        ax.annotate(f"{int(n[i])}", (pos[i], 0.015),
-                    xycoords=("data", "axes fraction"), ha="center",
-                    va="bottom", color="0.45")
-        if stats_by_roi is None or n[i] < MIN_SUBJECTS_ROI or roi not in stats_by_roi.index \
-                or not np.isfinite(tops[i]):
-            continue
-        star = stars(float(stats_by_roi.loc[roi, "q"]))
-        if star:
-            ax.annotate(star, (pos[i], tops[i]), textcoords="offset points",
-                        xytext=(0, 5), ha="center", va="bottom",
-                        fontweight="bold", color="k")
 
 def table_path(path: str) -> str:
     """Where a table (CSV) belongs: the same path with its first 'figures' directory (or 'figures.<suffix>') replaced

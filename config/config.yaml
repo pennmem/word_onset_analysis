@@ -81,8 +81,9 @@ paper_figures:
   site_power: study/site_power.png                                     # 2C
   site_latency: study/site_latency.png                                 # 2D
   variance_components: variance_structure/variance_components.png      # 3
-  fig2c_propagation_shift: timing/propagation_shift.png                # 4A
-  connectivity_latency: timing/connectivity_latency.png                # 4B
+  held_out_lag: timing/held_out_lag.png                                # 4A
+  fig2c_propagation_shift: timing/propagation_shift.png                # 4B
+  connectivity_latency: timing/connectivity_latency.png                # 4C
   fig4a_wait_waveforms: timing/wait_waveform_occipital.png             # 5A
   fig3d_peaklat: timing/isi_power_latency.png                          # 5B
   prestimulus_state: timing/prestimulus_state.png                      # 5C
@@ -91,6 +92,5 @@ paper_figures:
   electrode_reliability: variability/electrode_reliability.png         # S1A
   alpha_hg_across_electrodes: variance_structure/alpha_hg_across_electrodes.png  # S1B
   figS2_subregion_waveforms: timing/subregion_waveforms.png            # S2
-  fig2b_latency_range: timing/latency_range_waveforms.png              # S3
-  figS3_offset_alignment: timing/offset_alignment.png                  # S4
-  fig4a_word_contrasts: timing/word_contrasts.png                      # S5
+  figS3_offset_alignment: timing/offset_alignment.png                  # S3
+  fig4a_word_contrasts: timing/word_contrasts.png                      # S4

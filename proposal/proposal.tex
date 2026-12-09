@@ -56,9 +56,9 @@ $\le$3\%; most is unique to an electrode on that event, and the largest structur
 electrodes on that event (5--16\%; Fig.~\ref{fig:variance}A). Stable site differences are large only in occipital high
 gamma, where they replicate across sessions (Fig.~\ref{fig:stable}). Timing is partly a property of the site (36--56\%;
 Fig.~\ref{fig:variance}B, Fig.~\ref{fig:subregion}), yet an event's delay is shared: events late at one half of a
-region's electrodes are late at the other (by 30--82 ms; Fig.~\ref{fig:within}), and a 30 ms occipital delay reappears
-in temporal, parietal and limbic cortex (21--27 ms; Fig.~\ref{fig:timing}A). Event-by-event connectivity between regions falls
-by half from sites with similar latencies to sites 150 ms apart, whatever their distance (Fig.~\ref{fig:timing}B). \emph{Planned:} the same split for power during the ISI.
+region's electrodes are late at the other (by 30--82 ms; Fig.~\ref{fig:timing}A), and a 30 ms occipital delay reappears
+in temporal, parietal and limbic cortex (21--27 ms; Fig.~\ref{fig:timing}B). Event-by-event connectivity between regions falls
+by half from sites with similar latencies to sites 150 ms apart, whatever their distance (Fig.~\ref{fig:timing}C). \emph{Planned:} the same split for power during the ISI.
 
 \textbf{Aim 2. Does the shared state persist?} A state should depend on what came before it.
 \emph{Preliminary:} after a short ISI, occipital high gamma is still raised before the next word (Fig.~\ref{fig:wait}A),
@@ -66,16 +66,16 @@ but aligned to the previous word's offset, all ISIs fall on one decay that ends 
 (Fig.~\ref{fig:offset}): the tail of the previous response, not anticipation of the next. After a long ISI the response
 is larger but not earlier (Fig.~\ref{fig:wait}B), as recovery from adaptation would make it \citep{Groen_2022}. The
 response drifts slowly across a list (r with the previous event 0.03--0.08, with the event two back 0.02--0.06), but an
-event's delay resets: words after a late response are no later ($|$lag$| \le 3$ ms). Activity in the late ISI, after the offset tail, tracks the response to the next word beyond the
-previous word's response, most in frontal and parietal cortex (partial r 0.11, twice occipital; Fig.~\ref{fig:wait}C). Split by late-ISI power, the frontal response starts higher but reaches nearly the same peak, so much of this is the pre-word level carried into the response; the previous words barely differ (Fig.~\ref{fig:wait}D). The two
+event's delay resets: words after a late response are no later ($|$lag$| \le 5$ ms). Activity in the late ISI, after the offset tail, carries forward into the response to the next word, beyond the
+previous word's response, most in frontal and parietal cortex (partial r 0.11, twice occipital; Fig.~\ref{fig:wait}C). Split by late-ISI power, the frontal response starts higher but reaches nearly the same peak, so much of this is the pre-word level carried into the response, and the word erases only about 30\% of the frontal state (high $-$ low 0.12 at 100--300 ms after word onset vs.\ 0.18 the same distance before the late ISI; Fig.~\ref{fig:wait}D). The two
 bands' shared components are each reliable yet barely related: two states, not one.
 
 \textbf{Aim 3. Does the state matter for memory?} If brain state sets the response, it may also set what is remembered,
 beyond the word itself. \emph{Preliminary:} controlling for word identity and the task, a larger response predicts recall
-in every region and a later one in four of six (corrected for measurement noise, power +0.08 to +0.20 and latency +0.06 to +0.17 log-odds per SD; +0.06 to +0.16 and +0.03 to +0.06 as measured, as latency is the noisier measure; power raises recall
-from 26\% to up to 29\%), the previous event's response adds a little in occipital and temporal cortex, and the ISI's
-length adds nothing (Fig.~\ref{fig:memory}). Word length and frequency change the response but add nothing to recall
-(Fig.~\ref{fig:words}). Power during the ISI is left out, as it is the previous event's tail (Fig.~\ref{fig:offset}).
+in every region and a later one in four of six (corrected for measurement noise, power +0.09 to +0.20 and latency +0.06 to +0.17 log-odds per SD; +0.07 to +0.15 and +0.03 to +0.06 as measured, as latency is the noisier measure; power raises recall
+from 26\% to up to 29\%), the previous event's response adds a little in occipital and temporal cortex, and late-ISI power
+adds nothing (Fig.~\ref{fig:memory}). Word length and frequency change the response but add nothing to recall
+(Fig.~\ref{fig:words}). Late-ISI power, after the previous event's tail (Fig.~\ref{fig:offset}), tells nothing more about recall once the response is known.
 
 \textbf{Summary.} The response to a word depends little on which word it is or where it falls in the task. Its largest
 structured part is a state shared across a region's electrodes on each event, whose delay spreads beyond the region, which is left over
@@ -98,9 +98,10 @@ from the previous event, and which, unlike the word, predicts whether the word i
 \end{figure}
 
 \begin{figure}[!h]\centering
-\begin{minipage}[b]{0.56\linewidth}\centering\panel{A}{}\includegraphics[width=\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
-\begin{minipage}[b]{0.4\linewidth}\centering\panel{B}{}\includegraphics[width=\linewidth]{img/connectivity_latency.png}\end{minipage}
-\caption{\textbf{An occipital delay is passed on to temporal, parietal and limbic cortex, and connectivity between regions falls with their difference in timing.} (A) Lag of late behind early events, split by occipital latency. (B) Event-by-event connectivity \citep{PinheiroChagas_2024} against latency difference.}
+\begin{minipage}[b]{0.32\linewidth}\centering\panel{A}{}\includegraphics[width=\linewidth]{img/held_out_lag.png}\end{minipage}\hfill
+\begin{minipage}[b]{0.33\linewidth}\centering\panel{B}{}\includegraphics[width=\linewidth]{img/fig2c_propagation_shift.png}\end{minipage}\hfill
+\begin{minipage}[b]{0.31\linewidth}\centering\panel{C}{}\includegraphics[width=\linewidth]{img/connectivity_latency.png}\end{minipage}
+\caption{\textbf{An event's delay is shared within a region and passed on from occipital to temporal, parietal and limbic cortex, and connectivity between regions falls with their difference in timing.} (A) Occipital high gamma at half of the occipital electrodes, events split by their latency at the other half (legend: mean latency). (B) Lag of late behind early events, split by occipital latency. (C) Event-by-event connectivity \citep{PinheiroChagas_2024} against latency difference, measured and with the electrodes' distance held fixed (dashed).}
 \label{fig:timing}
 \end{figure}
 
@@ -109,13 +110,13 @@ from the previous event, and which, unlike the word, predicts whether the word i
 \begin{minipage}[b]{0.48\linewidth}\centering\panel{B}{}\includegraphics[width=\linewidth]{img/fig3d_peaklat.png}\end{minipage}\par\medskip
 \begin{minipage}[b]{0.43\linewidth}\centering\panel{C}{}\includegraphics[width=\linewidth]{img/prestimulus_state.png}\end{minipage}\hfill
 \begin{minipage}[b]{0.55\linewidth}\centering\panel{D}{}\includegraphics[width=\linewidth]{img/prestimulus_state_waveforms.png}\end{minipage}
-\caption{\textbf{Each response depends on what came before it: it is larger after a long ISI and tracks the activity just before it.} (A) Occipital high gamma after long vs.\ short ISIs. (B) Long $-$ short ISI. (C) Partial correlation of each response with the late ISI ($-300$ to $-100$ ms) and with the previous word's response, each controlling for the other. (D) Frontal high gamma around words whose late-ISI power (grey) was high or low at the other half of the region's electrodes (left), and the previous words of those words (right).}
+\caption{\textbf{Each response depends on what came before it: it is larger after a long ISI and carries forward the activity just before it.} (A) Occipital high gamma after long vs.\ short ISIs. (B) Long $-$ short ISI. (C) Partial correlation of each response with the late ISI ($-300$ to $-100$ ms) and with the previous word's response, each controlling for the other. (D) Frontal high gamma around words whose late-ISI power (grey) was high or low at the other half of the region's electrodes (left), and the difference between them after word onset (right, solid) against the difference the same distance before the grey window ($-400$ to $-700$ ms), mirrored onto these times (dashed): the baseline, its fade without a word; bar: 100--300 ms, tested.}
 \label{fig:wait}
 \end{figure}
 
 \begin{figure}[!h]\centering
 \includegraphics[width=\linewidth]{img/fig4b_recall_model.png}
-\caption{\textbf{The response predicts recall, controlling for the word and the task.} (A) Recall model per region, all predictors at once, corrected for measurement noise: each coefficient over the square root of its predictor's reliability (B), so per SD of the region's state (previous event: that of power; the ISI's length is set by the task, so exact). (B) Reliability: the correlation across events between random halves of the region's electrodes, stepped up to the whole region.}
+\caption{\textbf{The response predicts recall, controlling for the word and the task.} (A) Recall model per region, all predictors at once, corrected for measurement noise: each coefficient over the square root of its predictor's reliability (B), so per SD of the region's state (previous event: that of power). (B) Reliability: the correlation across events between random halves of the region's electrodes, stepped up to the whole region.}
 \label{fig:memory}
 \end{figure}
 
@@ -150,12 +151,6 @@ Recall & rate 6--58\% & not recalled (140 words) & recalled (50) & Fig.~\ref{fig
 \includegraphics[width=\linewidth]{img/figS2_subregion_waveforms.png}
 \caption{\textbf{Subregions of a region differ in when and how strongly they respond.} Subregions with $\geq$ 20 subjects (legend: subjects).}
 \label{fig:subregion}
-\end{figure}
-
-\begin{figure}[!h]\centering
-\includegraphics[width=\linewidth]{img/fig2b_latency_range.png}
-\caption{\textbf{An event's delay is shared by a region's electrodes.} Events early vs.\ late at the other half of the region's electrodes (legend: mean latency).}
-\label{fig:within}
 \end{figure}
 
 \begin{figure}[!h]\centering

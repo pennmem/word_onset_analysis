@@ -14,9 +14,10 @@
             event-mean high-gamma power (/ word-off mean), 95% CI (t-based), word off and word on
             shaded; dashed: the electrode's cross-correlation latency (as the site map).
 
-Electrode table cached to <out-dir>/electrodes.csv (--refresh rebuilds it).
+  counts    results/study/site_counts.csv: the cohort (subjects, sessions, electrodes), then per lobe and overall the
+            electrodes with a lobe and how many increase / decrease (the paper's counts and shares).
 
-    python plot_study_figure.py [--example SUB_EXP_SESS LABEL] [--refresh]
+    python plot_study_figure.py [--example SUB_EXP_SESS LABEL]
 """
 from __future__ import annotations
 
@@ -145,10 +146,18 @@ def site_table(el: pd.DataFrame) -> pd.DataFrame:
     sites = (el[el["lobe"] != ""].dropna(subset=["x", "y", "z"]).groupby(["sub", "label"])
              .agg(x=("x", "first"), y=("y", "first"), z=("z", "first"), lobe=("lobe", "first"), d=("cohens_d", "mean"),
                   direction=("direction", majority)).reset_index())
-    names = {1: "increase", -1: "decrease", 0: "none"}
-    print(f"[sites] {len(sites):,} electrodes, {sites['sub'].nunique()} subjects")
-    print(pd.crosstab(sites["lobe"], sites["direction"].map(names), normalize="index").reindex(fc.LOBES).round(3).to_string())
     return sites
+
+
+def counts_table(el: pd.DataFrame, sites: pd.DataFrame) -> pd.DataFrame:
+    """The cohort, then per lobe and overall ('all'): subjects, electrodes, increasing / decreasing electrodes and shares."""
+    cohort = pd.DataFrame({"subjects": el["sub"].nunique(), "sessions": el["file"].nunique(),
+                           "electrodes": len(el.drop_duplicates(["sub", "label"]))}, index=["cohort"])
+    by_lobe = pd.concat([sites.assign(lobe="all"), sites]).groupby("lobe").agg(
+        subjects=("sub", "nunique"), electrodes=("label", "size"),
+        increase=("direction", lambda v: (v == 1).sum()), decrease=("direction", lambda v: (v == -1).sum())).reindex(["all", *fc.LOBES])
+    by_lobe = by_lobe.assign(increase_share=by_lobe["increase"] / by_lobe["electrodes"], decrease_share=by_lobe["decrease"] / by_lobe["electrodes"])
+    return pd.concat([cohort, by_lobe]).rename_axis("group")
 
 
 def example(el: pd.DataFrame, files: dict, pick: list | None, path: str, lat: pd.DataFrame) -> None:
@@ -191,17 +200,15 @@ def example(el: pd.DataFrame, files: dict, pick: list | None, path: str, lat: pd
 
 def main() -> None:
     args, save_root = fc.plot_args(__doc__, join("figures", "study"), **{
-        "--example": dict(nargs=2, metavar=("SUB_EXP_SESS", "LABEL"), help="e.g. R1001P_FR1_0 LO1-LO2"),
-        "--refresh": dict(action="store_true", help="rebuild the cached electrode table")})
+        "--example": dict(nargs=2, metavar=("SUB_EXP_SESS", "LABEL"), help="e.g. R1001P_FR1_0 LO1-LO2")})
     os.makedirs(args.out_dir, exist_ok=True)
     files = fc.session_files(power_dir(save_root, "word_on", "high_gamma"), "_power.pkl", args.n_sessions)
-    cache = join(args.out_dir, "electrodes.csv")
-    if args.refresh or not os.path.exists(cache):
-        electrode_table(files).to_csv(cache, index=False)
-    el = pd.read_csv(cache, keep_default_na=False, na_values=[""])
-    el["lobe"] = el["lobe"].fillna("")
+    el = electrode_table(files)
     coverage(plt.figure(figsize=(9, 3.2)), el, join(args.out_dir, "coverage"))
     sites = site_table(el)
+    counts = counts_table(el, sites)
+    counts.to_csv(fc.table_path(join(args.out_dir, "site_counts.csv")))
+    print(counts.round(3).to_string())
     surface_map(sites, "d", "High-gamma power, Δ word (Cohen's d)", join(args.out_dir, "site_power"))
     lat = pd.read_csv(fc.table_path(join(dirname(args.out_dir), "timing", "electrode_latency.csv")))   # plot_timing
     lat[["sub", "label"]] = lat["el"].str.split("|", n=1, expand=True)
