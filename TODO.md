@@ -235,6 +235,7 @@ in the proposal text. Every model or analysis choice and its run cost goes to th
 - Done (2026-11-03): per-session AUC vs 0.5, nested CV over C, per montage (DeHaan et al. 2025).
 - Check whether the small above-chance recall information at word onset (frontal / parietal,
   vs the permutation level) is serial-position / encoding-state drift (add serial position).
+- Declined (2026-12-09): Fig. 6 AUC (cross-validated gain of the brain predictors over a task + word model). The paper's claim is which factors carry recall information, which the per-SD coefficients answer; practical size is given as the recall change for a typical subject. Cost: ~5x the recall fits per model. If a reviewer asks: folds over lists or sessions, per-subject AUC of task + word vs. + brain predictors, the difference across subjects.
 
 ## Open
 - **Spectrum 64 Hz bin**: the 60 Hz notch ringing came from the 50 ms buffer; recheck the

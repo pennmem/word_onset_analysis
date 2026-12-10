@@ -1,20 +1,21 @@
 """plot_sim_summary.py -- the simulations side by side, one figure per paper analysis.
 
 Reads the tables the paper's plot stages write per tag (results/simulations/<tag>/...; tag `real`: results/).
-One column per tag, one row per measure, y shared along a row so a null is read on the strong scale; every row is
+One column per tag, one row per measure, y shared along a row so a null is read on the planted scale; every row is
 the paper figure's per-region mean +/- SEM over subjects with FDR stars (fc.roi_dot_panel).
-  sites      Fig. 2: Δ word, latency
-  variance   Fig. 3: variance shares of power and latency (no stars: shares, not tests)
-  timing     Fig. 4: within-region lag (S3), occipital delay passed on (A); connectivity vs latency difference (B)
-  previous   Fig. 5: long - short ISI (B); late ISI and previous word, partial r (C); the previous word's delay
-  recall     Fig. 6: recall model per SD of the region's state (A), reliability (B)
--> figures/simulations/sim_summary_<analysis>.png
+  fig2_response   Δ word (A), latency (B)
+  fig3_variance   variance shares of power and latency (no stars: shares, not tests)
+  fig4_timing     within-region lag (A), lag split by occipital latency (B); connectivity vs latency difference (C)
+  fig5_previous   long - short ISI (B); late ISI and previous word, partial r (C); the previous word's delay
+  fig6_recall     recall model per SD of the region's state (A), reliability (B)
+-> figures/simulations/composite/<figure>.png
 
-    python plot_sim_summary.py [--tags hg_null sync_equal hg_latency strong] [--results results.smokescreen]
+    python plot_sim_summary.py [--tags hg_null hg_latency strong] [--results results.smokescreen]
 """
 from __future__ import annotations
 
 import argparse
+import os
 from os.path import exists, join
 
 import matplotlib.pyplot as plt
@@ -23,8 +24,8 @@ import pandas as pd
 import fc_comparison_functions as fc
 
 RESULTS = "results"   # --results: e.g. results.smokescreen
-TITLES = {"hg_null": "Null", "sync_equal": "Equal", "hg_latency": "Latency (response null)",
-          "strong": "Strong (frontal, 200-600 ms)", "real": "Real"}
+TITLES = {"hg_null": "Null (noise only)", "hg_latency": "Response null (fixed onset per region)",
+          "strong": "Planted (frontal, 200-600 ms)", "real": "Real"}
 
 
 def read(tag: str, path: str) -> pd.DataFrame | None:
@@ -110,16 +111,16 @@ def reliability(ax, tag) -> bool:
 T = "timing/{}_stats.csv"
 # {figure: [(y label, panel)] one row each}
 ANALYSES = {
-    "sites": [("High gamma Δ word\n(Cohen's d)", dots(("Δ word", "burke_roi_power/roi_power_word_on_high_gamma_stats.csv"))),
+    "fig2_response": [("High gamma Δ word\n(Cohen's d)", dots(("Δ word", "burke_roi_power/roi_power_word_on_high_gamma_stats.csv"))),
               ("Latency (ms)", latency)],
-    "variance": [("Share of power", shares("high_gamma")), ("Share of latency", shares("latency"))],
-    "timing": [("Lag, late − early (ms)", dots(("Within region", T.format("held_out_lag")), ("From occipital", T.format("propagation_shift")))),
+    "fig3_variance": [("Share of power", shares("high_gamma")), ("Share of latency", shares("latency"))],
+    "fig4_timing": [("Lag, late − early (ms)", dots(("Within region", T.format("held_out_lag")), ("By occipital", T.format("propagation_shift")))),
                ("Event-by-event\nconnectivity", connectivity)],
-    "previous": [("Long − short ISI\n(power, Cohen's d units)", dots(("Power", T.format("isi_power")))),
+    "fig5_previous": [("Long − short ISI\n(power, Cohen's d units)", dots(("Power", T.format("isi_power")))),
                  ("Long − short ISI (ms)", dots(("Latency", T.format("isi_lat")))),
                  ("Partial r with\nthe response", dots(("Late ISI", T.format("state_isi")), ("Previous word", T.format("state_prev")))),
                  ("Previous word's delay (ms)", dots(("Lag", T.format("prev_lat"))))],
-    "recall": [("Log-odds per SD\n(power)", recall("event_power")), ("Log-odds per SD\n(latency)", recall("latency")),
+    "fig6_recall": [("Log-odds per SD\n(power)", recall("event_power")), ("Log-odds per SD\n(latency)", recall("latency")),
                ("Reliability", reliability)]}
 
 
@@ -127,10 +128,11 @@ def main() -> None:
     global RESULTS
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tags", nargs="+", default=list(TITLES)[:-1])
-    parser.add_argument("--out-dir", default=join("figures", "simulations"))
+    parser.add_argument("--out-dir", default=join("figures", "simulations", "composite"))
     parser.add_argument("--results", default=RESULTS, help="tables root (results.smokescreen: the test run)")
     args = parser.parse_args()
     RESULTS = args.results
+    os.makedirs(args.out_dir, exist_ok=True)
     for name, rows in ANALYSES.items():
         fig, axes = plt.subplots(len(rows), len(args.tags), figsize=(4.5 * len(args.tags), 3.2 * len(rows)),
                                  sharey="row", squeeze=False, layout="constrained")
@@ -144,9 +146,10 @@ def main() -> None:
                     ax.get_legend().remove()   # one lobe legend, below the figure
             axes[i, 0].set_ylabel(ylabel)
         handles = {h.get_label(): h for ax in axes.ravel() for h in ax.get_legend_handles_labels()[0]}
-        fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=len(handles), frameon=False)
+        if handles:   # none while a figure's stage has not run
+            fig.legend(handles.values(), handles.keys(), loc="outside lower center", ncol=len(handles), frameon=False)
         fc.legible(fig, 6.5)
-        out_stem = join(args.out_dir, f"sim_summary_{name}")
+        out_stem = join(args.out_dir, name)
         fig.savefig(f"{out_stem}.png")
         plt.close(fig)
         print(f"[saved] {out_stem}.png")

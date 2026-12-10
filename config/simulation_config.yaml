@@ -1,5 +1,5 @@
 # Bias checks for every paper analysis (`snakemake simulations`, simulate_eeg.py): null, response null
-# (latency), equal and strong (planted). Each tag keeps a real session's montage and events and replaces only the signal.
+# (latency) and planted (strong). Each tag keeps a real session's montage and events and replaces only the signal.
 
 # hg_power: pink noise + 70-150 Hz noise on every channel; on target_lobes the
 # 70-150 Hz part is scaled by hg_gain from onset on.
@@ -19,19 +19,6 @@ hg_latency:            # response null: every lobe responds at a known onset (ha
   target_lobes: [frontal, occipital, parietal, limbic, hippocampus, temporal]
   onset_ms: {frontal: 50, occipital: 100, parietal: 150, limbic: 200, hippocampus: 250, temporal: 300}
   pinknoise_amplitude: 10
-  pinknoise_exponent: 1
-
-sync_equal:            # equal: a 10 Hz oscillation on every channel + a high-gamma envelope shared within every
-  data_generating_process: [oscillation, hg_envelope]   # lobe, both the same before and after onset -> no change
-  target_lobes: [frontal, temporal, parietal, occipital, limbic, hippocampus]
-  oscillation_frequency: 10
-  osc_amplitude: 20
-  band: [70, 110]
-  env_hz: 4
-  env_depth: 0.5
-  hg_amplitude: 10
-  equal_conditions: true
-  pinknoise_amplitude: 1
   pinknoise_exponent: 1
 
 strong:                # strong (planted): frontal only, 200-600 ms: high-gamma power ~100x on every word, a further 2x

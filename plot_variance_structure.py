@@ -71,12 +71,20 @@ def robust_ok(v: np.ndarray) -> np.ndarray:
 
 def event_mask(events: pd.DataFrame, hg_pkl: dict, alpha_pkl: dict) -> tuple[np.ndarray, np.ndarray]:
     """Every figure's events: (in_task (events,), kept (events, electrodes)) -- scored list and serial position in
-    SP_RANGE; not an outlier of its electrode (robust_ok)."""
+    SP_RANGE; power (both bands) not an outlier of its electrode (robust_ok) in either window. The two windows are
+    screened alike (equal lengths, same measure): screening word on only lowered Δ word."""
     in_task = (events["trial"].to_numpy(float) >= 1) & events["serialpos"].between(*SP_RANGE).to_numpy()
     with np.errstate(divide="ignore", invalid="ignore"):
-        kept = (robust_ok(np.nanmax(np.abs(response(hg_pkl)[0]), -1)) & robust_ok(np.log(np.asarray(hg_pkl["trial_pow_hi"], float)))
-                & robust_ok(np.log(np.asarray(alpha_pkl["trial_pow_hi"], float))))
+        kept = np.all([robust_ok(np.log(np.asarray(pkl[w], float))) for pkl in (hg_pkl, alpha_pkl)
+                       for w in ("trial_pow_hi", "trial_pow_lo")], 0)
     return in_task, kept
+
+
+def screened(pkl: dict, usable: np.ndarray) -> dict:
+    """The pickle with unusable (event, electrode)s NaN in both windows: every word-off mean (Δ word, curves, late ISI,
+    pooled SD) is then over the same events as word on."""
+    return {**pkl, **{k: np.where(usable if k.startswith("trial") else usable[..., None], np.asarray(pkl[k], float), np.nan)
+                      for k in ("trial_pow_hi", "trial_pow_lo", "env_hi", "env_lo") if k in pkl}}
 
 
 def session_events(hg_pkl: dict) -> pd.DataFrame | None:
@@ -96,7 +104,8 @@ def usable_sessions(save_root: str):
         events = session_events(pkls["high_gamma"])
         if events is not None:
             in_task, kept = event_mask(events, pkls["high_gamma"], pkls["alpha"])
-            yield pkls, in_task[:, None] & kept
+            usable = in_task[:, None] & kept
+            yield {band: screened(p, usable) for band, p in pkls.items()}, usable
 
 
 def electrode_templates(save_root: str) -> dict:
@@ -126,12 +135,13 @@ def late_isi_power(pkl: dict) -> np.ndarray:
 def power_response(pkl: dict) -> np.ndarray:
     """(events, electrodes) event power minus the session's mean ISI power, over the pooled SD of Cohen's d."""
     on, off = np.asarray(pkl["trial_pow_hi"], float), np.asarray(pkl["trial_pow_lo"], float)
-    return (on - off.mean(0)) / pooled_sd(on, off)
+    return (on - np.nanmean(off, 0)) / pooled_sd(on, off)
 
 
 def pooled_sd(hi: np.ndarray, lo: np.ndarray) -> np.ndarray:
-    """(electrodes,) the pooled SD of helper.cohens_d."""
-    return np.sqrt(((len(hi) - 1) * hi.var(0, ddof=1) + (len(lo) - 1) * lo.var(0, ddof=1)) / (len(hi) + len(lo) - 2))
+    """(electrodes,) the pooled SD of helper.cohens_d, over each electrode's finite (screened) events."""
+    n_hi, n_lo = np.isfinite(hi).sum(0), np.isfinite(lo).sum(0)
+    return np.sqrt(((n_hi - 1) * np.nanvar(hi, 0, ddof=1) + (n_lo - 1) * np.nanvar(lo, 0, ddof=1)) / (n_hi + n_lo - 2))
 
 
 def lag_r(v: np.ndarray, sp: np.ndarray, lst: np.ndarray, lag: int) -> float:
@@ -295,6 +305,9 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     rel = pd.read_csv(join(tdir, "recall_reliability.csv")).set_index(["lobe", "measure"])["rel"]   # measurement noise
     fixed["rel"] = [rel.get((lb, {"prev_power": "event_power"}.get(k, k)), 1.0) for lb, k in zip(fixed["lobe"], fixed["term"])]
     fixed = fixed.assign(est_corrected=fixed["est"] / np.sqrt(fixed["rel"]), se_corrected=fixed["se"] / np.sqrt(fixed["rel"]))   # per SD of the region's state
+    base = pd.read_csv(join(tdir, "behaviour.csv"))["recalled"].mean()   # recall rate over events (text: one SD from base to ...)
+    to_p = lambda b: 1 / (1 + np.exp(-(np.log(base / (1 - base)) + b)))
+    fixed = fixed.assign(base_rate=base, recall_measured=to_p(fixed["est"]), recall_corrected=to_p(fixed["est_corrected"]))
     fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
     reliability = pd.read_csv(join(tdir, "recall_reliability.csv")).assign(roi=lambda d: "B-" + d["lobe"], mean=lambda d: d["rel"],
@@ -302,7 +315,7 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.0), width_ratios=(2, 1.3), layout="constrained")
     brain = fixed[fixed["model"] == "brain"].assign(mean=lambda d: d["est_corrected"], sem=lambda d: d["se_corrected"])
     fc.roi_dot_panel(axes[0], {PREDICTORS[k]: brain[brain["term"] == k] for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
-    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency", "late_isi")}, "Reliability")
+    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency", "late_isi")}, "Split-half reliability")
     axes[1].set_ylim(0, 1)
     handles, labels = axes[0].get_legend_handles_labels()
     for ax in axes:
@@ -342,15 +355,15 @@ def main() -> None:
                 continue
             roi = fc.roi_of_reg_full(hg_pkl["reg_full"], lobe_of)
             lobe = np.array([r.split("-", 1)[1] if r else None for r in roi], dtype=object)
+            use, kept = event_mask(events, hg_pkl, alpha_pkl)
+            hg_pkl, alpha_pkl = (screened(pkl, use[:, None] & kept) for pkl in (hg_pkl, alpha_pkl))   # both windows
             curves, t = response(hg_pkl)   # (events, electrodes, time)
             alpha_resp, hg_resp = power_response(alpha_pkl), power_response(hg_pkl)   # mean over events: Cohen's d
-            use, kept = event_mask(events, hg_pkl, alpha_pkl)
-            curves[~kept] = np.nan; alpha_resp[~kept] = np.nan; hg_resp[~kept] = np.nan
             task = task_columns(events)
             is_resp = responsive(hg_pkl)
             if args.recall:
                 usable = use[:, None] & kept
-                latency, late = np.full(hg_resp.shape, np.nan), np.where(kept, late_isi_power(hg_pkl), np.nan)
+                latency, late = np.full(hg_resp.shape, np.nan), late_isi_power(hg_pkl)
                 for c in np.flatnonzero(is_resp & (lobe != None)):  # noqa: E711
                     if usable[:, c].sum() >= 20:
                         latency[usable[:, c], c] = xcorr_latency(curves[usable[:, c], c], t, tmp=templates.get(f"{sub}|{hg_pkl['labels'][c]}"))[0]

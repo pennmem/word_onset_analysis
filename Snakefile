@@ -84,6 +84,7 @@ rule variability:    # Fig. S1A
     shell: f"{PY} plot_variability.py {{params.sim}} --out-dir {{params.fig}}/variability"
 
 STAGES = ("power", "timing", "sites", "variance", "recall", "variability")
+SIM_STAGES = [s for s in STAGES if s != "sites"]   # simulations: no maps, coverage or example electrode
 
 # ── D: paper and simulation composites ──────────────────────────────────────
 rule paper:          # copy the paper's figures (config paper_figures), recompile draft2 (full run only)
@@ -95,7 +96,7 @@ rule paper:          # copy the paper's figures (config paper_figures), recompil
                 shell(f"cp figures/{path} paper/img/{name}.png")
             shell("cd paper && tectonic --keep-logs draft2.tex")
 
-rule simulations:    # one composite per paper analysis: figures/simulations/sim_summary_<analysis>.png
-    input: expand(f"{DONE}/{{tag}}/{{stage}}", tag=SIMS, stage=STAGES)
+rule simulations:    # one composite per paper figure, a column per simulation: figures/simulations/composite/<figure>.png
+    input: expand(f"{DONE}/{{tag}}/{{stage}}", tag=SIMS, stage=SIM_STAGES)
     output: touch(f"{DONE}/simulations")
-    shell: f"{PY} plot_sim_summary.py --tags {' '.join(SIMS)} --results results{SUFFIX} --out-dir figures{SUFFIX}/simulations"
+    shell: f"{PY} plot_sim_summary.py --tags {' '.join(SIMS)} --results results{SUFFIX} --out-dir figures{SUFFIX}/simulations/composite"

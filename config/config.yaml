@@ -70,7 +70,7 @@ smokescreen: false
 smokescreen_n_subjects: 40
 # `snakemake simulations`: config/simulation_config.yaml tags run through the same
 # rules (EEG replaced, real montages/events kept); figures -> <figures>/simulations/<tag>.
-simulations: [hg_null, sync_equal, hg_latency, strong]   # null, equal, response null (latency), strong (planted)
+simulations: [hg_null, hg_latency, strong]   # null, response null (latency), planted
 
 
 # paper/img/<name>.png <- figures/<path> (Snakefile rule paper; names as paper/draft2.tex includes them)

@@ -32,7 +32,7 @@ from tqdm.auto import tqdm
 import fc_comparison_functions as fc
 from compute import power_dir
 from plot_latency import PEAK_WIN_MS, half_max, response, responsive
-from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, LATE_ISI_MS, N_SPLITS, SME_MEASURES, electrode_templates, event_mask,
+from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, LATE_ISI_MS, N_SPLITS, SME_MEASURES, electrode_templates, event_mask, screened,
                                       late_isi_power, pooled_sd, power_response, session_events, word_norms, xcorr_latency)
 
 # split -> (conditions, period): events split per session; period "pre" = the ISI window (its end),
@@ -121,6 +121,7 @@ def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndar
             continue
         in_task, kept = event_mask(events, p, fc.load_pickle(str(alpha_dir / f.name)))
         usable = in_task[:, None] & kept
+        p = screened(p, usable)   # both windows: the same events
         sd = pooled_sd(np.asarray(p["trial_pow_hi"], float), np.asarray(p["trial_pow_lo"], float))
         x, t = response(p); x = np.where(usable[..., None], x / sd[:, None], np.nan)
         x_pre = np.asarray(p["env_lo"], float); x_pre = np.where(usable[..., None], (x_pre - np.nanmean(x_pre, axis=(0, 2))[:, None]) / sd[:, None], np.nan)
@@ -291,27 +292,29 @@ def main() -> None:
     # 4B: lag of each lobe's late vs early average curve (late - early occipital events) against the lobe's mean latency
     # held_lat: within a region (4A, text); prev_lat: after a late vs an early previous word (same list; text)
     for split, name in (("occ_lat", "propagation_shift"), ("held_lat", "held_out_lag"), ("prev_lat", "prev_lat")):
-        lag_stats[split].to_csv(join(tab_dir, f"{name}_stats.csv"), index=False)
-        print(name); print(lag_stats[split][["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
-    shift_stats = lag_stats["occ_lat"]
-    lag = shift_stats.assign(lobe=shift_stats["roi"].str[2:]).set_index("lobe")
-    latency = (d[d["split"] == "occ_lat"].groupby(["sub", "lobe", "el"])["el_lat"].first().groupby(["sub", "lobe"]).mean()
-               .groupby("lobe").agg(["mean", "sem"]))   # electrodes' mean cross-correlation latency over events
-    print(latency.round(1).to_string())
-    fig, ax = plt.subplots(figsize=(5.6, 3.7), layout="constrained")
-    occ_color = fc.LOBE_COLORS["occipital"]   # the split's own region (the benchmark): lines + SEM bands
-    ax.axhline(lag.loc["occipital", "mean"], color=occ_color, lw=1.2, label="Occipital")
-    ax.axhspan(*(lag.loc["occipital", "mean"] + np.array([-1, 1]) * lag.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
-    ax.axvline(latency.loc["occipital", "mean"], color=occ_color, lw=1.2)
-    ax.axvspan(*(latency.loc["occipital", "mean"] + np.array([-1, 1]) * latency.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
-    for lobe in [lb for lb in fc.LOBES if lb != "occipital"]:
-        ax.errorbar(latency.loc[lobe, "mean"], lag.loc[lobe, "mean"], xerr=latency.loc[lobe, "sem"], yerr=lag.loc[lobe, "sem"],
-                    fmt="o", ms=6, color=fc.LOBE_COLORS[lobe], label=f"{lobe.capitalize()} {fc.stars(float(lag.loc[lobe, 'q'])) or ('n.s.' if np.isfinite(lag.loc[lobe, 'q']) else '')}")
-    ax.axhline(0, color="0.5", lw=0.6)
-    ax.set_xlabel("Region's mean latency (ms)"); ax.set_ylabel("Lag of late behind\nearly events (ms)")
-    ax.legend(loc="center left", bbox_to_anchor=(1, 0.5))
-    fc.legible(fig, 6.5 * 0.33)   # printed width in the paper (in); 4A-C at one printed size
-    fig.savefig(join(out, "propagation_shift.png")); plt.close(fig)
+        if split in lag_stats:   # a simulation without responsive electrodes has no latency splits
+            lag_stats[split].to_csv(join(tab_dir, f"{name}_stats.csv"), index=False)
+            print(name); print(lag_stats[split][["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
+    if "occ_lat" in lag_stats:
+        shift_stats = lag_stats["occ_lat"]
+        lag = shift_stats.assign(lobe=shift_stats["roi"].str[2:]).set_index("lobe")
+        latency = (d[d["split"] == "occ_lat"].groupby(["sub", "lobe", "el"])["el_lat"].first().groupby(["sub", "lobe"]).mean()
+                   .groupby("lobe").agg(["mean", "sem"]))   # electrodes' mean cross-correlation latency over events
+        print(latency.round(1).to_string())
+        fig, ax = plt.subplots(figsize=(5.6, 3.7), layout="constrained")
+        occ_color = fc.LOBE_COLORS["occipital"]   # the split's own region (the benchmark): lines + SEM bands
+        ax.axhline(lag.loc["occipital", "mean"], color=occ_color, lw=1.2, label="Occipital")
+        ax.axhspan(*(lag.loc["occipital", "mean"] + np.array([-1, 1]) * lag.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
+        ax.axvline(latency.loc["occipital", "mean"], color=occ_color, lw=1.2)
+        ax.axvspan(*(latency.loc["occipital", "mean"] + np.array([-1, 1]) * latency.loc["occipital", "sem"]), color=occ_color, alpha=0.2, lw=0)
+        for lobe in [lb for lb in fc.LOBES if lb != "occipital"]:
+            ax.errorbar(latency.loc[lobe, "mean"], lag.loc[lobe, "mean"], xerr=latency.loc[lobe, "sem"], yerr=lag.loc[lobe, "sem"],
+                        fmt="o", ms=6, color=fc.LOBE_COLORS[lobe], label=f"{lobe.capitalize()} {fc.stars(float(lag.loc[lobe, 'q'])) or ('n.s.' if np.isfinite(lag.loc[lobe, 'q']) else '')}")
+        ax.axhline(0, color="0.5", lw=0.6)
+        ax.set_xlabel("Region's mean latency (ms)"); ax.set_ylabel("Lag of late behind\nearly events (ms)")
+        ax.legend(loc="center left", bbox_to_anchor=(1, 0.5))
+        fc.legible(fig, 6.5 * 0.33)   # printed width in the paper (in); 4A-C at one printed size
+        fig.savefig(join(out, "propagation_shift.png")); plt.close(fig)
     # 5B: long - short ISI, power and latency, per electrode
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.4), layout="constrained")
     for ax, measure, label, ylabel in ((axes[0], "power", "Power", "Long − short ISI\n(Cohen's d units)"),
@@ -333,7 +336,6 @@ def main() -> None:
     fc.legible(fig, 6.5)   # printed width in the paper (in)
     fig.savefig(join(out, "word_contrasts.png")); plt.close(fig)
     print("Table S1, mean ISI of short / long:", d[d["split"] == "isi"].groupby("cond")["isi"].mean().round(0).to_dict())
-    print(shift_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(1).to_string())
 
     print("Table S1, ISI range (95% of session medians):", np.percentile(medians, [2.5, 97.5]).round(0))
 
@@ -374,6 +376,8 @@ def main() -> None:
     fig, axes = plt.subplots(len(STATE_LOBES), 2, figsize=(6.5, 3.2 * len(STATE_LOBES)), width_ratios=(1.3, 1),
                              layout="constrained", squeeze=False)
     for (ax, ax_gap), lb in zip(axes, STATE_LOBES):
+        if not all(("state", lb, c) in subj_curves.index for c in ("high", "low")):   # e.g. a null simulation
+            continue
         for cond, color in (("high", "C3"), ("low", "C0")):
             curves = np.stack(subj_curves.loc[("state", lb, cond), "curve"].to_list())
             mu, se = curves.mean(0), curves.std(0, ddof=1) / np.sqrt(len(curves))
@@ -400,30 +404,31 @@ def main() -> None:
 
     # 4C: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
     # r ~ latency difference + MNI distance, slopes t vs 0; dashed: r with distance held at the subject's mean (its slope)
-    pairs = pairs.dropna(subset=["dlat", "r"])   # electrodes without a mean latency
-    pairs = pairs.assign(bin=np.minimum(pairs["dlat"] // DLAT_BIN_MS, 6) * DLAT_BIN_MS)
-    by_bin = pairs.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem", "count"])
-    slopes = pairs.dropna(subset=["dist"]).groupby("sub").filter(lambda g: len(g) >= 5).groupby("sub").apply(lambda g: pd.Series(
-        np.linalg.lstsq(np.c_[np.ones(len(g)), g["dlat"] / 100, g["dist"] / 10], g["r"], rcond=None)[0][1:],
-        index=["per_100ms", "per_10mm"]))
-    tests = {k: ttest_1samp(v, 0) for k, v in slopes.items()}
-    by_bin.assign(**{f"{k}_{m}": v for k, (t_, p_) in tests.items() for m, v in (("mean", slopes[k].mean()), ("t", t_), ("p", p_))},
-                  n_slope=len(slopes)).to_csv(join(tab_dir, "connectivity_stats.csv"))
-    print(f"[4C] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
-    print("; ".join(f"{k} {slopes[k].mean():.4f} (t = {t_:.2f}, p = {p_:.2g})" for k, (t_, p_) in tests.items()) + f"; {len(slopes)} subjects")
-    fixed = pairs.join(slopes["per_10mm"], on="sub", how="inner")
-    fixed = fixed.assign(r=fixed["r"] - fixed["per_10mm"] * (fixed["dist"] - fixed.groupby("sub")["dist"].transform("mean")) / 10)
-    by_bin_fixed = fixed.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem"])
-    fig, ax = plt.subplots(figsize=(4.6, 2.8), layout="constrained")
-    ax.errorbar(by_bin.index + DLAT_BIN_MS / 2, by_bin["mean"], by_bin["sem"], fmt="o-", color="k", ms=5, lw=1.2, label="Measured")
-    ax.errorbar(by_bin_fixed.index + DLAT_BIN_MS / 2 + 3, by_bin_fixed["mean"], by_bin_fixed["sem"], fmt="o--", color="0.55", ms=4,
-                lw=1.2, label="Distance held fixed")
-    ax.legend(loc="upper right")
-    ax.set_xticks(by_bin.index + DLAT_BIN_MS / 2, [f"{b:.0f}" + ("+" if b == by_bin.index.max() else "") if b % 50 == 0 else ""
-                                                    for b in by_bin.index])
-    ax.set(xlabel="Latency difference (ms)", ylabel="Event-by-event connectivity\n(r, same − different events)")
-    fc.legible(fig, 6.5 * 0.31)
-    fig.savefig(join(out, "connectivity_latency.png")); plt.close(fig)
+    if len(pairs):   # a null simulation has (almost) no responsive pairs
+        pairs = pairs.dropna(subset=["dlat", "r"])   # electrodes without a mean latency
+        pairs = pairs.assign(bin=np.minimum(pairs["dlat"] // DLAT_BIN_MS, 6) * DLAT_BIN_MS)
+        by_bin = pairs.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem", "count"])
+        slopes = pairs.dropna(subset=["dist"]).groupby("sub").filter(lambda g: len(g) >= 5).groupby("sub").apply(lambda g: pd.Series(
+            np.linalg.lstsq(np.c_[np.ones(len(g)), g["dlat"] / 100, g["dist"] / 10], g["r"], rcond=None)[0][1:],
+            index=["per_100ms", "per_10mm"]))
+        tests = {k: ttest_1samp(v, 0) for k, v in slopes.items()}
+        by_bin.assign(**{f"{k}_{m}": v for k, (t_, p_) in tests.items() for m, v in (("mean", slopes[k].mean()), ("t", t_), ("p", p_))},
+                      n_slope=len(slopes)).to_csv(join(tab_dir, "connectivity_stats.csv"))
+        print(f"[4C] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
+        print("; ".join(f"{k} {slopes[k].mean():.4f} (t = {t_:.2f}, p = {p_:.2g})" for k, (t_, p_) in tests.items()) + f"; {len(slopes)} subjects")
+        fixed = pairs.join(slopes["per_10mm"], on="sub", how="inner")
+        fixed = fixed.assign(r=fixed["r"] - fixed["per_10mm"] * (fixed["dist"] - fixed.groupby("sub")["dist"].transform("mean")) / 10)
+        by_bin_fixed = fixed.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem"])
+        fig, ax = plt.subplots(figsize=(4.6, 2.8), layout="constrained")
+        ax.errorbar(by_bin.index + DLAT_BIN_MS / 2, by_bin["mean"], by_bin["sem"], fmt="o-", color="k", ms=5, lw=1.2, label="Measured")
+        ax.errorbar(by_bin_fixed.index + DLAT_BIN_MS / 2 + 3, by_bin_fixed["mean"], by_bin_fixed["sem"], fmt="o--", color="0.55", ms=4,
+                    lw=1.2, label="Distance held fixed")
+        ax.legend(loc="upper right")
+        ax.set_xticks(by_bin.index + DLAT_BIN_MS / 2, [f"{b:.0f}" + ("+" if b == by_bin.index.max() else "") if b % 50 == 0 else ""
+                                                        for b in by_bin.index])
+        ax.set(xlabel="Latency difference (ms)", ylabel="Event-by-event connectivity\n(r, same − different events)")
+        fc.legible(fig, 6.5 * 0.31)
+        fig.savefig(join(out, "connectivity_latency.png")); plt.close(fig)
 
     # 2A-B (violins, median line): high-gamma power per subject (all electrodes; plot_boxplots' tables, stars: BH-FDR q)
     # | responsive electrodes' mean latency
