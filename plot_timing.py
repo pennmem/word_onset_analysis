@@ -6,20 +6,22 @@ of each split (SPLITS); mean +/- SEM across subjects per lobe (or subregion). La
 (xcorr_latency); a latency difference between two conditions = lag of one condition's average curve against the
 other's. Event-by-event connectivity between two responsive electrodes of different regions (4B): r across time of
 the two electrodes' curves of the same event minus that of different events (Pinheiro-Chagas et al. 2024 shuffled the
-trial order; here the exact mean over all pairs of different events). State before the word (5C): per responsive
-electrode and session, the partial r of the event's power with the late-ISI power before it (STATE_MS, after the previous
-word's offset tail, S4), the previous word's power (same list) partialled out, and vice versa; serial-position means
-removed. Waveforms (5D): events split at the session median of late-ISI power at the other half of the
-electrode's region (STATE_LOBES); the high - low gap after the late-ISI window against the same distance before it
+trial order; here the exact mean over all pairs of different events). The partial r with the state before the word (5C) is in
+plot_variance_structure.py --recall. Waveforms (5D): events split at the session median of late-ISI power (STATE_MS,
+after the previous word's offset tail, S4) at the other half of the electrode's region (STATE_LOBES); the high - low gap after the late-ISI window against the same distance before it
 (no word yet: a state's gap fades equally in both directions, so after < before means the word erases part of it).
 
-    python plot_timing.py [--from-pkl] [--seeds N]   (random electrode halves, default N_SPLITS; results averaged over them)
+    python plot_timing.py [--from-pkl] [--seeds N] [--workers N]   (random electrode halves, default N_SPLITS; results
+    averaged over them; sessions in N processes, default all cores)
 -> figures/timing/*.png, results/timing/*.csv, curves.pkl
 """
 from __future__ import annotations
 
 import os
 import pickle
+import zlib
+from concurrent.futures import ProcessPoolExecutor
+from functools import partial
 from itertools import combinations
 from os.path import join, dirname
 
@@ -30,6 +32,7 @@ from scipy.stats import ttest_1samp
 from tqdm.auto import tqdm
 
 import fc_comparison_functions as fc
+import helper
 from compute import power_dir
 from plot_latency import PEAK_WIN_MS, half_max, response, responsive
 from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, LATE_ISI_MS, N_SPLITS, SME_MEASURES, electrode_templates, event_mask, screened,
@@ -45,7 +48,7 @@ from plot_variance_structure import (CONTRASTS, ENGLISH_SHARE, LATE_ISI_MS, N_SP
 #   held_lat: session median of the event's latency at the other half of the electrode's region (4A)
 #   prev_lat: list median of that latency on the previous word of the list (does an event's delay persist? text only)
 #   length, frequency: session median of the word's letters / SUBTLEX-US frequency, English sessions (S4)
-#   state: session median of the event's late-ISI power (STATE_MS) at the other half of the electrode's region (5C);
+#   state: session median of the event's late-ISI power (STATE_MS) at the other half of the electrode's region (5D);
 #     state_prev: the previous word (same list) of those events (text)
 SPLITS = {"isi": ("both",), "isi_q": ("pre",), "occ_lat": ("post",), "held_lat": ("post",),
           "prev_lat": ("post",), "region": ("post",), "length": ("post",), "frequency": ("post",),
@@ -56,12 +59,12 @@ SEED_SPLITS = {"held_lat": ("late", "early"), "occ_lat": ("late", "early"),   # 
 # waveform figures: name, split, panels' regions, conditions (None: subregions with >= S2_MIN_SUBJECTS subjects),
 # period, x shifted by the condition's mean ISI (one per panel), legend title, printed width (in)
 WAVES = [("held_out_lag", "held_lat", ["occipital"], ("early", "late"), "post", (False,), None, 6.5 * 0.32),   # 4A
-         ("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", (False,), "ISI", 3.25),    # 5A
+         ("wait_waveform_occipital", "isi", ["occipital"], ("long", "short"), "both", (False,), "ISI", 6.5 * 0.4),   # 5A
          ("offset_alignment", "isi_q", ["occipital"] * 2, ("0", "1", "2", "3"), "pre", (False, True), "ISI", 5.5),    # S3
          ("subregion_waveforms", "region", fc.LOBES, None, "post", (False,) * 6, "Subjects", 6.5)]                     # S2
 YLAB = "High-gamma power\n(Cohen's d units)"
 S2_MIN_SUBJECTS = 20   # subregions drawn in S2 (descriptive; tests keep fc.MIN_SUBJECTS_ROI)
-STATE_MS, MIN_STATE_EVENTS = LATE_ISI_MS, 20   # 5C: late ISI (ms to the word), events per electrode-session
+STATE_MS = LATE_ISI_MS   # 5D: late ISI (ms to the word)
 STATE_LOBES = ("frontal",)   # 5D waveforms: the largest partial r (5C)
 GAP_TAU_MS = (200, 400)   # 5D gap test: distances from the late-ISI window (after: 100-300 ms, before: -700 to -500 ms)
 MIN_PAIR_EVENTS, DLAT_BIN_MS = 20, 25   # 4C: events per electrode pair, latency-difference bins
@@ -86,12 +89,6 @@ def halves(v: np.ndarray, names: tuple[str, str] = ("early", "late")) -> dict:
     return {names[0]: v < np.nanmedian(v), names[1]: v > np.nanmedian(v)}
 
 
-def partial_r(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
-    """r of a and b with c regressed out of both (all centred)."""
-    residual = lambda v: v - c * (v @ c) / (c @ c)
-    return np.corrcoef(residual(a), residual(b))[0, 1]
-
-
 def previous_value(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> np.ndarray:
     """v of the word k serial positions earlier in the same list (NaN where there is none)."""
     pos = pd.Series(np.arange(len(events)), index=pd.MultiIndex.from_arrays([events["trial"], events["serialpos"]]))
@@ -107,98 +104,116 @@ def previous_in_list(v: np.ndarray, events: pd.DataFrame, k: int = 1) -> dict:
     return {"early": prev < median, "late": prev > median}
 
 
-def collect(save_root: str, seeds: int = 1) -> tuple[pd.DataFrame, dict, np.ndarray, dict, pd.DataFrame, pd.DataFrame]:
+_WORKER: dict = {}   # per worker process: collect()'s shared inputs, sent once rather than with every session
+
+
+def _init_worker(root: str, shared: dict) -> None:
+    fc.root_dir = helper.root_dir = root   # spawned workers do not run plot_args
+    _WORKER.update(shared)
+
+
+def session_curves(f, save_root: str, seeds: int) -> tuple | None:
+    """collect()'s work for one session (in a worker process): rows, median ISI, seed sums, pairs, (t_pre, t)."""
+    templates, lobe_of = _WORKER["templates"], _WORKER["lobe_of"]
+    rows, seed_sums, pairs = [], {}, []
+    alpha_dir = power_dir(save_root, "word_on", "alpha")
+    p = fc.load_pickle(str(f)); events = session_events(p)
+    if events is None or not (alpha_dir / f.name).exists():
+        return None
+    in_task, kept = event_mask(events, p, fc.load_pickle(str(alpha_dir / f.name)))
+    usable = in_task[:, None] & kept
+    p = screened(p, usable)   # both windows: the same events
+    sd = pooled_sd(np.asarray(p["trial_pow_hi"], float), np.asarray(p["trial_pow_lo"], float))
+    x, t = response(p); x = np.where(usable[..., None], x / sd[:, None], np.nan)
+    x_pre = np.asarray(p["env_lo"], float); x_pre = np.where(usable[..., None], (x_pre - np.nanmean(x_pre, axis=(0, 2))[:, None]) / sd[:, None], np.nan)
+    power = np.where(usable, power_response(p), np.nan)
+    isi = np.where(in_task, np.asarray(p["blank_ms_hi"], float), np.nan)
+    lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
+    resp = responsive(p) & (lobe != None)  # noqa: E711
+    xyz, lead = fc.pair_xyz_lead(fc.dfrow_from_sid(p["sid"]))   # MNI centroid, strip / shaft
+    latency = np.full(usable.shape, np.nan)
+    for c in np.flatnonzero(resp):
+        latency[usable[:, c], c] = xcorr_latency(x[usable[:, c], c], t, tmp=templates.get(f"{p['sid'][0]}|{p['labels'][c]}"))[0]
+    half = np.zeros((seeds, len(resp)), int)
+    for s in range(seeds):   # the session's own streams: results do not depend on session order or workers
+        rng = np.random.default_rng([s, zlib.crc32(f.name.encode())])
+        for lb in sorted(set(lobe[resp])):   # sorted: set order changes between runs (string hashing)
+            half[s, rng.permutation(np.flatnonzero(resp & (lobe == lb)))[1::2]] = 1
+    occ = resp & (lobe == "occipital") & (half == 0)   # seeds x electrodes
+    occ_masks = [halves(np.nanmean(latency[:, o], 1)) if o.any() else None for o in occ]
+    masks = {"isi": {"long": isi > np.nanmedian(isi), "short": isi < np.nanmedian(isi)}}
+    if np.isfinite(isi).sum() >= 40:
+        masks["isi_q"] = quartiles(isi)
+    norms = word_norms(events["item_name"] if "item_name" in events else events["item"]).reindex(
+        (events["item_name"] if "item_name" in events else events["item"]).to_numpy())
+    if norms["frequency"].notna().mean() >= ENGLISH_SHARE:
+        for k, (a, b) in WORD_SPLITS.items():
+            v = np.where(in_task, norms[k].to_numpy(float), np.nan)
+            masks[k] = dict(zip((b, a) if k == "length" else (a, b), halves(v).values()))   # below, above the median
+    el_lat = np.nanmean(latency, 0)
+    for a, b in combinations(np.flatnonzero(resp), 2):   # 4B: electrodes of different regions on different leads
+        a, b = (a, b) if el_lat[a] <= el_lat[b] else (b, a)   # a: the earlier electrode
+        both = usable[:, a] & usable[:, b]
+        if lobe[a] != lobe[b] and lead[a] != lead[b] and both.sum() >= MIN_PAIR_EVENTS:
+            pairs.append({"sub": str(p["sid"][0]), "lobes": f"{lobe[a]}|{lobe[b]}", "dlat": el_lat[b] - el_lat[a],
+                          "dist": np.linalg.norm(xyz[a] - xyz[b]), "r": connectivity(x[both, a], x[both, b], t)})
+    t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
+    late_isi = np.where(usable, late_isi_power(p), np.nan)   # events x electrodes
+    for c in np.flatnonzero(resp):
+        region = str(p["reg_full"][c]); region = region[2:] if region[:2] in ("L ", "R ") else region
+        el, per_seed, acc = f"{p['sid'][0]}|{p['labels'][c]}", [], {}
+        for s in range(seeds):   # splits on random electrode halves
+            m = {"occ_lat": occ_masks[s]} if occ_masks[s] is not None and not occ[s, c] else {}   # occ_lat: not its own sorters
+            held = resp & (lobe == lobe[c]) & (half[s] != half[s, c])
+            if held.any():
+                held_lat = np.nanmean(latency[:, held], 1)
+                m.update(held_lat=halves(held_lat), prev_lat=previous_in_list(held_lat, events),   # 5D: by late-ISI power
+                         state=halves(np.nanmean(late_isi[:, held], 1), ("low", "high")))
+                m["state_prev"] = {k: previous_value(v.astype(float), events, -1) == 1 for k, v in m["state"].items()}
+            per_seed.append((s, m))
+        for s, el_masks in [(None, {**masks, "region": {region: in_task}}), *per_seed]:
+            for split, cond_masks in el_masks.items():
+                if split == "isi_q" and lobe[c] != "occipital":
+                    continue
+                for cond, mask in cond_masks.items():
+                    if (mask & usable[:, c]).sum() < 5:
+                        continue
+                    post = np.nanmean(x[mask, c], 0)
+                    if split in SEED_SPLITS:   # per seed, for the lags (main)
+                        total, n = seed_sums.setdefault((el, lobe[c], split, cond),
+                                                        (np.zeros((seeds, len(post)), np.float32), np.zeros(seeds, int)))
+                        total[s] += post; n[s] += 1
+                    curve = {"pre": np.nanmean(x_pre[mask, c], 0), "post": post}
+                    curve = {"both": np.r_[curve["pre"], post], **curve}[SPLITS[split][0]]
+                    acc.setdefault((split, cond), []).append((curve, np.nanmean(isi[mask]), np.nanmean(power[mask, c]),
+                                                              np.nanmean(latency[mask, c])))
+        for (split, cond), vals in acc.items():   # mean over the seeds (one value for splits without halves)
+            curve, isi_m, power_m, lat_m = (np.nanmean(np.stack(v), 0) for v in zip(*vals))
+            rows.append({"sub": str(p["sid"][0]), "el": el, "lobe": lobe[c], "split": split, "cond": cond, "isi": isi_m,
+                         "curve": curve, "power": power_m, "el_lat": el_lat[c], "cond_lat": lat_m})
+    return rows, np.nanmedian(isi), seed_sums, pairs, (t_pre, t)
+
+
+def collect(save_root: str, seeds: int = 1, workers: int = 1) -> tuple[pd.DataFrame, dict, np.ndarray, dict, pd.DataFrame]:
     """One row per electrode x split x condition: average curve, mean power, mean ISI; the electrode's mean latency.
     Also each session's median ISI (Table S1). Splits on random electrode halves: rows hold the mean over the seeds;
-    SEED_SPLITS' curves are also summed per seed (`seed_sums`: (seeds, T) sum, (seeds,) sessions) for their lags."""
-    lobe_of, rows, medians, seed_sums, pairs, state = fc.load_burke_maps(), [], [], {}, [], []
-    templates = electrode_templates(save_root)   # one per electrode, over its sessions
-    rngs = [np.random.default_rng(s) for s in range(seeds)]
-    alpha_dir = power_dir(save_root, "word_on", "alpha")
-    for f in tqdm(fc.session_files(power_dir(save_root, "word_on", "high_gamma"), "_power.pkl", None), desc="sessions"):
-        p = fc.load_pickle(str(f)); events = session_events(p)
-        if events is None or not (alpha_dir / f.name).exists():
-            continue
-        in_task, kept = event_mask(events, p, fc.load_pickle(str(alpha_dir / f.name)))
-        usable = in_task[:, None] & kept
-        p = screened(p, usable)   # both windows: the same events
-        sd = pooled_sd(np.asarray(p["trial_pow_hi"], float), np.asarray(p["trial_pow_lo"], float))
-        x, t = response(p); x = np.where(usable[..., None], x / sd[:, None], np.nan)
-        x_pre = np.asarray(p["env_lo"], float); x_pre = np.where(usable[..., None], (x_pre - np.nanmean(x_pre, axis=(0, 2))[:, None]) / sd[:, None], np.nan)
-        power = np.where(usable, power_response(p), np.nan)
-        isi = np.where(in_task, np.asarray(p["blank_ms_hi"], float), np.nan)
-        medians.append(np.nanmedian(isi))
-        lobe = np.array([r.split("-", 1)[1] if r else None for r in fc.roi_of_reg_full(p["reg_full"], lobe_of)], dtype=object)
-        resp = responsive(p) & (lobe != None)  # noqa: E711
-        xyz, lead = fc.pair_xyz_lead(fc.dfrow_from_sid(p["sid"]))   # MNI centroid, strip / shaft
-        latency = np.full(usable.shape, np.nan)
-        for c in np.flatnonzero(resp):
-            latency[usable[:, c], c] = xcorr_latency(x[usable[:, c], c], t, tmp=templates.get(f"{p['sid'][0]}|{p['labels'][c]}"))[0]
-        half = np.zeros((seeds, len(resp)), int)
-        for s, rng in enumerate(rngs):
-            for lb in sorted(set(lobe[resp])):   # sorted: set order changes between runs (string hashing)
-                half[s, rng.permutation(np.flatnonzero(resp & (lobe == lb)))[1::2]] = 1
-        occ = resp & (lobe == "occipital") & (half == 0)   # seeds x electrodes
-        occ_masks = [halves(np.nanmean(latency[:, o], 1)) if o.any() else None for o in occ]
-        masks = {"isi": {"long": isi > np.nanmedian(isi), "short": isi < np.nanmedian(isi)}}
-        if np.isfinite(isi).sum() >= 40:
-            masks["isi_q"] = quartiles(isi)
-        norms = word_norms(events["item_name"] if "item_name" in events else events["item"]).reindex(
-            (events["item_name"] if "item_name" in events else events["item"]).to_numpy())
-        if norms["frequency"].notna().mean() >= ENGLISH_SHARE:
-            for k, (a, b) in WORD_SPLITS.items():
-                v = np.where(in_task, norms[k].to_numpy(float), np.nan)
-                masks[k] = dict(zip((b, a) if k == "length" else (a, b), halves(v).values()))   # below, above the median
-        el_lat = np.nanmean(latency, 0)
-        for a, b in combinations(np.flatnonzero(resp), 2):   # 4B: electrodes of different regions on different leads
-            a, b = (a, b) if el_lat[a] <= el_lat[b] else (b, a)   # a: the earlier electrode
-            both = usable[:, a] & usable[:, b]
-            if lobe[a] != lobe[b] and lead[a] != lead[b] and both.sum() >= MIN_PAIR_EVENTS:
-                pairs.append({"sub": str(p["sid"][0]), "lobes": f"{lobe[a]}|{lobe[b]}", "dlat": el_lat[b] - el_lat[a],
-                              "dist": np.linalg.norm(xyz[a] - xyz[b]), "r": connectivity(x[both, a], x[both, b], t)})
-        t_pre = p["env_lo_t0_ms"] + p["env_step_ms"] * (np.arange(x_pre.shape[-1]) + 0.5)
-        late_isi = np.where(usable, late_isi_power(p), np.nan)   # events x electrodes
-        for c in np.flatnonzero(resp):   # 5C: power with late ISI | previous word's power, and vice versa
-            v = pd.DataFrame({"y": power[:, c], "isi": late_isi[:, c], "prev": previous_value(power[:, c], events)})
-            v = v.groupby(events["serialpos"].to_numpy()).transform(lambda col: col - col.mean()).dropna()
-            if len(v) >= MIN_STATE_EVENTS:
-                y, pre, prev = (v[k].to_numpy() - v[k].mean() for k in ("y", "isi", "prev"))
-                state.append({"sub": str(p["sid"][0]), "el": f"{p['sid'][0]}|{p['labels'][c]}", "lobe": lobe[c],
-                              "isi": partial_r(y, pre, prev), "prev": partial_r(y, prev, pre)})
-        for c in np.flatnonzero(resp):
-            region = str(p["reg_full"][c]); region = region[2:] if region[:2] in ("L ", "R ") else region
-            el, per_seed, acc = f"{p['sid'][0]}|{p['labels'][c]}", [], {}
-            for s in range(seeds):   # splits on random electrode halves
-                m = {"occ_lat": occ_masks[s]} if occ_masks[s] is not None and not occ[s, c] else {}   # occ_lat: not its own sorters
-                held = resp & (lobe == lobe[c]) & (half[s] != half[s, c])
-                if held.any():
-                    held_lat = np.nanmean(latency[:, held], 1)
-                    m.update(held_lat=halves(held_lat), prev_lat=previous_in_list(held_lat, events),   # 5D: by late-ISI power
-                             state=halves(np.nanmean(late_isi[:, held], 1), ("low", "high")))
-                    m["state_prev"] = {k: previous_value(v.astype(float), events, -1) == 1 for k, v in m["state"].items()}
-                per_seed.append((s, m))
-            for s, el_masks in [(None, {**masks, "region": {region: in_task}}), *per_seed]:
-                for split, cond_masks in el_masks.items():
-                    if split == "isi_q" and lobe[c] != "occipital":
-                        continue
-                    for cond, mask in cond_masks.items():
-                        if (mask & usable[:, c]).sum() < 5:
-                            continue
-                        post = np.nanmean(x[mask, c], 0)
-                        if split in SEED_SPLITS:   # per seed, for the lags (main)
-                            total, n = seed_sums.setdefault((el, lobe[c], split, cond),
-                                                            (np.zeros((seeds, len(post)), np.float32), np.zeros(seeds, int)))
-                            total[s] += post; n[s] += 1
-                        curve = {"pre": np.nanmean(x_pre[mask, c], 0), "post": post}
-                        curve = {"both": np.r_[curve["pre"], post], **curve}[SPLITS[split][0]]
-                        acc.setdefault((split, cond), []).append((curve, np.nanmean(isi[mask]), np.nanmean(power[mask, c]),
-                                                                  np.nanmean(latency[mask, c])))
-            for (split, cond), vals in acc.items():   # mean over the seeds (one value for splits without halves)
-                curve, isi_m, power_m, lat_m = (np.nanmean(np.stack(v), 0) for v in zip(*vals))
-                rows.append({"sub": str(p["sid"][0]), "el": el, "lobe": lobe[c], "split": split, "cond": cond, "isi": isi_m,
-                             "curve": curve, "power": power_m, "el_lat": el_lat[c], "cond_lat": lat_m})
+    SEED_SPLITS' curves are also summed per seed (`seed_sums`: (seeds, T) sum, (seeds,) sessions) for their lags.
+    Sessions run in `workers` processes, merged in file order."""
+    rows, medians, seed_sums, pairs = [], [], {}, []
+    files = fc.session_files(power_dir(save_root, "word_on", "high_gamma"), "_power.pkl", None)
+    shared = {"templates": electrode_templates(save_root), "lobe_of": fc.load_burke_maps()}   # one template per electrode
+    with ProcessPoolExecutor(workers, initializer=_init_worker, initargs=(fc.root_dir, shared)) as pool:
+        for res in tqdm(pool.map(partial(session_curves, save_root=save_root, seeds=seeds), files), total=len(files),
+                        desc=f"sessions ({workers} workers)"):
+            if res is None:
+                continue
+            r, median, sums, pr, (t_pre, t) = res
+            rows += r; medians.append(median); pairs += pr
+            for k, (total, n) in sums.items():   # an electrode's sessions add up
+                acc_total, acc_n = seed_sums.setdefault(k, (np.zeros_like(total), np.zeros_like(n)))
+                acc_total += total; acc_n += n
     return (pd.DataFrame(rows), {"pre": t_pre, "post": t, "both": np.r_[t_pre, t]}, np.array(medians),
-            seed_sums, pd.DataFrame(pairs), pd.DataFrame(state))
+            seed_sums, pd.DataFrame(pairs))
 
 
 def contrast(d: pd.DataFrame, split: str, a, b, col: str, t: np.ndarray | None = None) -> pd.DataFrame:
@@ -217,17 +232,18 @@ def contrast(d: pd.DataFrame, split: str, a, b, col: str, t: np.ndarray | None =
 def main() -> None:
     args, save_root = fc.plot_args(__doc__, join("figures", "timing"), **{
         "--seeds": dict(type=int, default=N_SPLITS, help="random electrode halves; every result is the mean over them"),
-        "--from-pkl": dict(action="store_true", help="replot from the last run's curves.pkl (no recomputation)")})
+        "--from-pkl": dict(action="store_true", help="replot from the last run's curves.pkl (no recomputation)"),
+        "--workers": dict(type=int, default=os.cpu_count(), help="sessions processed at once in separate processes")})
     out = args.out_dir; os.makedirs(out, exist_ok=True)
     tab_dir = dirname(fc.table_path(join(out, "x")))
     if args.from_pkl:
         with open(join(tab_dir, "curves.pkl"), "rb") as f:
             collected = pickle.load(f)
     else:   # saved on every run; read only when asked (--from-pkl), so a stale cache is never reused by default
-        collected = collect(save_root, args.seeds)
+        collected = collect(save_root, args.seeds, args.workers)
         with open(join(tab_dir, "curves.pkl"), "wb") as f:
             pickle.dump(collected, f)
-    d, times, medians, seed_sums, pairs, state = collected
+    d, times, medians, seed_sums, pairs = collected[:5]   # pickles before 2026-12-11 also hold 5C's state
     seeds = len(next(iter(seed_sums.values()))[1]) if seed_sums else 0
     lags = []   # SEED_SPLITS' lags per seed (from the summed curves: the per-electrode mean over sessions)
     for s in range(seeds):
@@ -339,19 +355,6 @@ def main() -> None:
 
     print("Table S1, ISI range (95% of session medians):", np.percentile(medians, [2.5, 97.5]).round(0))
 
-    # 5C: state before the word: partial r per electrode (sessions averaged) -> subject x lobe, t vs 0
-    by_lobe = state.groupby(["sub", "lobe", "el"]).mean(numeric_only=True).groupby(["sub", "lobe"]).mean().reset_index()
-    by_lobe = by_lobe.assign(roi="B-" + by_lobe["lobe"])
-    state_stats = {label: fc.roi_stats(by_lobe, k) for k, label in (("isi", "Late ISI power"), ("prev", "Previous word's\nresponse"))}
-    for k, stats in zip(("isi", "prev"), state_stats.values()):
-        stats.to_csv(join(tab_dir, f"state_{k}_stats.csv"), index=False)
-        print("state", k); print(stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
-    fig, ax = plt.subplots(figsize=(4.8, 3.2), layout="constrained")
-    fc.roi_dot_panel(ax, state_stats, "r with the response")
-    ax.set_ylim(0, ax.get_ylim()[1] * 1.08)   # room for the stars
-    ax.get_legend().remove(); fig.legend(*ax.get_legend_handles_labels(), ncol=3, loc="outside upper center")
-    fc.legible(fig, 6.5 * 0.43)   # printed next to 5D
-    fig.savefig(join(out, "prestimulus_state.png")); plt.close(fig)
     # 5D gap test: the high - low gap GAP_TAU_MS after the late-ISI window vs. the same distance before it. A state's gap
     # fades equally in both directions, so the before side is the no-word reference: after < before, the word erases it.
     # prev_word: the previous words' gap over the word-on window (text)
@@ -404,7 +407,7 @@ def main() -> None:
 
     # 4C: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
     # r ~ latency difference + MNI distance, slopes t vs 0; dashed: r with distance held at the subject's mean (its slope)
-    if len(pairs):   # a null simulation has (almost) no responsive pairs
+    if len(pairs) and (pd.DataFrame(pairs).groupby("sub").size() >= 5).sum() >= 2:   # a null simulation has (almost) no responsive pairs
         pairs = pairs.dropna(subset=["dlat", "r"])   # electrodes without a mean latency
         pairs = pairs.assign(bin=np.minimum(pairs["dlat"] // DLAT_BIN_MS, 6) * DLAT_BIN_MS)
         by_bin = pairs.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem", "count"])
@@ -413,7 +416,8 @@ def main() -> None:
             index=["per_100ms", "per_10mm"]))
         tests = {k: ttest_1samp(v, 0) for k, v in slopes.items()}
         by_bin.assign(**{f"{k}_{m}": v for k, (t_, p_) in tests.items() for m, v in (("mean", slopes[k].mean()), ("t", t_), ("p", p_))},
-                      n_slope=len(slopes)).to_csv(join(tab_dir, "connectivity_stats.csv"))
+                      n_slope=len(slopes), r_dlat_dist=pairs["dlat"].corr(pairs["dist"])   # how much distance could confound
+                      ).to_csv(join(tab_dir, "connectivity_stats.csv"))
         print(f"[4C] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
         print("; ".join(f"{k} {slopes[k].mean():.4f} (t = {t_:.2f}, p = {p_:.2g})" for k, (t_, p_) in tests.items()) + f"; {len(slopes)} subjects")
         fixed = pairs.join(slopes["per_10mm"], on="sub", how="inner")

@@ -57,7 +57,7 @@ rule timing:         # Figs. 2A-B, 4, 5, S2-S4; random electrode halves averaged
     input: rules.power.output
     output: touch(f"{DONE}/{{tag}}/timing")
     params: fig=fig, sim=sim
-    shell: f"{PY} plot_timing.py {{params.sim}} --out-dir {{params.fig}}/timing"
+    shell: f"{PY} plot_timing.py --workers {{threads}} {{params.sim}} --out-dir {{params.fig}}/timing"
 
 rule sites:          # Figs. 1B-C, 2C-D, cohort and responsive counts (reads timing's electrode latencies)
     input: rules.timing.output

@@ -70,7 +70,7 @@ smokescreen: false
 smokescreen_n_subjects: 40
 # `snakemake simulations`: config/simulation_config.yaml tags run through the same
 # rules (EEG replaced, real montages/events kept); figures -> <figures>/simulations/<tag>.
-simulations: [hg_null, hg_latency, strong]   # null, response null (latency), planted
+simulations: [hg_null, sync_equal, hg_latency, strong]   # null, equal (long-tailed pre/post null), latency plant, power plant
 
 
 # paper/img/<name>.png <- figures/<path> (Snakefile rule paper; names as paper/draft2.tex includes them)
@@ -86,11 +86,10 @@ paper_figures:
   connectivity_latency: timing/connectivity_latency.png                # 4C
   fig4a_wait_waveforms: timing/wait_waveform_occipital.png             # 5A
   fig3d_peaklat: timing/isi_power_latency.png                          # 5B
-  prestimulus_state: timing/prestimulus_state.png                      # 5C
+  prestimulus_state: recall/prestimulus_state.png                      # 5C
   prestimulus_state_waveforms: timing/prestimulus_state_waveforms.png  # 5D
   fig4b_recall_model: recall/recall_model.png                          # 6
-  electrode_reliability: variability/electrode_reliability.png         # S1A
-  alpha_hg_across_electrodes: variance_structure/alpha_hg_across_electrodes.png  # S1B
-  figS2_subregion_waveforms: timing/subregion_waveforms.png            # S2
-  figS3_offset_alignment: timing/offset_alignment.png                  # S3
-  fig4a_word_contrasts: timing/word_contrasts.png                      # S4
+  electrode_reliability: variability/electrode_reliability.png         # S3
+  figS2_subregion_waveforms: timing/subregion_waveforms.png            # S1
+  figS3_offset_alignment: timing/offset_alignment.png                  # S4
+  fig4a_word_contrasts: timing/word_contrasts.png                      # S2

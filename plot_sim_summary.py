@@ -10,7 +10,7 @@ the paper figure's per-region mean +/- SEM over subjects with FDR stars (fc.roi_
   fig6_recall     recall model per SD of the region's state (A), reliability (B)
 -> figures/simulations/composite/<figure>.png
 
-    python plot_sim_summary.py [--tags hg_null hg_latency strong] [--results results.smokescreen]
+    python plot_sim_summary.py [--tags hg_null sync_equal hg_latency strong] [--results results.smokescreen]
 """
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ import pandas as pd
 import fc_comparison_functions as fc
 
 RESULTS = "results"   # --results: e.g. results.smokescreen
-TITLES = {"hg_null": "Null (noise only)", "hg_latency": "Response null (fixed onset per region)",
-          "strong": "Planted (frontal, 200-600 ms)", "real": "Real"}
+TITLES = {"hg_null": "Null", "sync_equal": "Equal (long-tailed)", "hg_latency": "Latency plant",
+          "strong": "Power plant (frontal)", "real": "Real"}
 
 
 def read(tag: str, path: str) -> pd.DataFrame | None:
@@ -118,7 +118,8 @@ ANALYSES = {
                ("Event-by-event\nconnectivity", connectivity)],
     "fig5_previous": [("Long − short ISI\n(power, Cohen's d units)", dots(("Power", T.format("isi_power")))),
                  ("Long − short ISI (ms)", dots(("Latency", T.format("isi_lat")))),
-                 ("Partial r with\nthe response", dots(("Late ISI", T.format("state_isi")), ("Previous word", T.format("state_prev")))),
+                 *[(f"Partial r with\nthe {name}", dots(("Late ISI", f"recall/state_isi_{m}_stats.csv"), ("Previous event", f"recall/state_prev_{m}_stats.csv")))
+                   for m, name in (("event_power", "power"), ("latency", "latency"))],
                  ("Previous word's delay (ms)", dots(("Lag", T.format("prev_lat"))))],
     "fig6_recall": [("Log-odds per SD\n(power)", recall("event_power")), ("Log-odds per SD\n(latency)", recall("latency")),
                ("Reliability", reliability)]}

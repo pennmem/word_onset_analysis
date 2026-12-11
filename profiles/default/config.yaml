@@ -3,6 +3,7 @@ scheduler: greedy   # default ILP scheduler ships an x86-only solver; fails on A
 cores: 10           # snakemake's total budget; rules run side by side within it
 set-threads:        # per rule -> its script's --workers / --cores
   compute: 6        # compute.py workers, ~3-5 GB RAM each
+  timing: 10        # plot_timing.py session workers (all cores: one timing job at a time)
   variance: 3       # parallel R model fits
   recall: 3
 keep-going: true

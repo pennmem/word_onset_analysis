@@ -24,6 +24,8 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
      frequency (English sessions); every predictor z-scored within session and region (log-odds per SD). Corrected for
      measurement noise: estimates (and SEs) over the square root of their predictor's split-half reliability
      (recall_reliability; Spearman's correction: log-odds per SD of the region's state).
+  5. --recall (Fig. 5C): on the same region means, the partial r of the event's power (latency) with the late-ISI power
+     before it, the previous event's power (latency) partialled out, and vice versa; corrected for measurement noise.
 -> figures/variance_structure/*.png (tables and model fits: results/variance_structure/)
 
     python plot_variance_structure.py [--from-csv] [--cores C] [--max-electrodes M]
@@ -328,6 +330,51 @@ def recall_model_figure(tdir: str, out_dir: str) -> None:
     fig.savefig(join(out_dir, "recall_model.png")); plt.close(fig)
 
 
+MIN_STATE_EVENTS = 20   # 5C: events per session and region
+
+
+def partial_r(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
+    """r of a and b with c regressed out of both (all centred)."""
+    residual = lambda v: v - c * (v @ c) / (c @ c)
+    return np.corrcoef(residual(a), residual(b))[0, 1]
+
+
+def state_figure(tdir: str, out_dir: str) -> None:
+    """5. Fig. 5C (prestimulus_state.png): per session x region (recall_model.csv), the partial r of the event's power
+    (latency) with the late-ISI power before it, the previous event's power (latency; same list) partialled out, and
+    vice versa; serial-position means out. Sessions -> subject x region, t vs 0, BH-FDR over regions (fc.roi_stats);
+    mean and SEM over the square root of both variables' reliability (recall_reliability; measured: *_measured)."""
+    table = pd.read_csv(join(tdir, "recall_model.csv"))
+    rel = pd.read_csv(join(tdir, "recall_reliability.csv")).set_index(["lobe", "measure"])["rel"]
+    rows = []
+    for (sub, _, lobe), g in table.groupby(["subject", "session", "lobe"]):
+        g = g.set_index(["list", "sp"]); sp = g.index.get_level_values("sp")
+        before = pd.MultiIndex.from_arrays([g.index.get_level_values("list"), sp - 1])
+        for m in ("event_power", "latency"):
+            v = pd.DataFrame({"y": g[m].to_numpy(), "isi": g["late_isi"].to_numpy(), "prev": g[m].reindex(before).to_numpy()})
+            v = v.groupby(sp).transform(lambda col: col - col.mean()).dropna()
+            if len(v) >= MIN_STATE_EVENTS:
+                y, isi, prev = (v[k].to_numpy() - v[k].mean() for k in ("y", "isi", "prev"))
+                rows.append({"sub": sub, "lobe": lobe, "measure": m, "isi": partial_r(y, isi, prev), "prev": partial_r(y, prev, isi)})
+    by_lobe = pd.DataFrame(rows).groupby(["sub", "lobe", "measure"]).mean().reset_index().assign(roi=lambda d: "B-" + d["lobe"])
+    fig, axes = plt.subplots(1, 2, figsize=(5.6, 4.0), sharey=True, layout="constrained")
+    for ax, m in zip(axes, ("event_power", "latency")):
+        stats = {}
+        for k, label, other in (("isi", "Late ISI", "late_isi"), ("prev", "Previous\nevent", m)):
+            s = fc.roi_stats(by_lobe[by_lobe["measure"] == m], k)
+            s["rel_y"], s["rel_x"] = ([rel.get((roi[2:], v), np.nan) for roi in s["roi"]] for v in (m, other))
+            scale = np.sqrt(s["rel_y"] * s["rel_x"])
+            s = s.assign(mean_measured=s["mean"], sem_measured=s["sem"], mean=s["mean"] / scale, sem=s["sem"] / scale)
+            s.to_csv(join(tdir, f"state_{k}_{m}_stats.csv"), index=False)
+            print("state", k, m); print(s[["roi", "n_subjects", "mean_measured", "mean", "sem", "q"]].round(3).to_string())
+            stats[label] = s
+        fc.roi_dot_panel(ax, stats, "Partial r with the response" if m == "event_power" else "")
+        ax.set_title({"event_power": "Power", "latency": "Latency"}[m]); ax.get_legend().remove()
+    fig.legend(*axes[0].get_legend_handles_labels(), ncol=3, loc="outside upper center")
+    fc.legible(fig, 6.5 * 0.47)   # printed next to 5D
+    fig.savefig(join(out_dir, "prestimulus_state.png")); plt.close(fig)
+
+
 def main() -> None:
     args, save_root = fc.plot_args(__doc__, join("figures", "variance_structure"), **{
         "--from-csv": dict(action="store_true", help="reuse the saved tables and model fits (replot only)"),
@@ -412,7 +459,8 @@ def main() -> None:
             recall_reliability(save_root, lobe_of).to_csv(join(tdir, "recall_reliability.csv"), index=False)
         subprocess.run(["Rscript", "mixed_models.R", "predict" if args.recall else "variance", tdir, str(args.cores)], check=True)
     if args.recall:
-        return recall_model_figure(tdir, args.out_dir)
+        recall_model_figure(tdir, args.out_dir)
+        return state_figure(tdir, args.out_dir)
     el_sess = pd.read_csv(join(tdir, "electrode_sessions.csv"))
     comps = pd.read_csv(join(tdir, "components.csv"))
     comps["share"] = comps["var"] / comps.groupby(["lobe", "band"])["var"].transform("sum")

@@ -1,6 +1,8 @@
 # On hold / to do
 
 ## On hold
+- **Alpha vs high gamma across electrodes (2026-12-11).** Former panel S1B (`alpha_hg_across_electrodes.png`): alpha and high gamma agree on where an electrode responds more than on its sign. Dropped from the paper (alpha is not in the Results); revisit if alpha returns.
+- **Late-ISI power -> latency (2026-12-11).** Quick look on the 12-08 recall table (region means, pre-screen-fix): late-ISI partial r with latency -0.016 to +0.006 vs +0.05 to +0.12 with power; previous latency -> latency +0.006 to +0.014 (frontal, temporal p < .01 uncorrected). Done the same day: Fig. 5C (plot_variance_structure state_figure), reliability-corrected.
 - **Outlier screen everywhere (2026-12-08; do before the next full plot run).** The 10-MAD event screen
   (`plot_variance_structure.event_mask`) is applied in every analysis except the responsiveness test
   (`plot_latency.responsive`, all events) and the Fig. 2C site map (compute's all-event `cohens_d`). Decision: apply
