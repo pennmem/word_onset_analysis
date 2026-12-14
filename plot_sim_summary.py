@@ -87,19 +87,19 @@ def connectivity(ax, tag) -> bool:
 
 
 def recall(measure: str):
-    """Fig. 6A: one predictor's coefficient per SD of the region's state (power, latency, previous event, ISI)."""
+    """Fig. 6A: one predictor's coefficient per SD (power, latency, previous event, ISI)."""
     def panel(ax, tag) -> bool:
         model = read(tag, "recall/recall_model_stats.csv")
         if model is None:
             return False
         rows = model[(model["term"] == measure) & (model["model"] == "brain")]
-        fc.roi_dot_panel(ax, {"": as_stats(rows, "lobe", "est_corrected", "se_corrected", "q")}, "")
+        fc.roi_dot_panel(ax, {"": as_stats(rows, "lobe", "est", "se", "q")}, "")
         return True
     return panel
 
 
 def reliability(ax, tag) -> bool:
-    """Fig. 6B: split-half reliability stepped up to the region."""
+    """Fig. 6B: reliability."""
     rel = read(tag, "recall/recall_reliability.csv")
     if rel is None:
         return False

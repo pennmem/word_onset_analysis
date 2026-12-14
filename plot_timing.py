@@ -332,14 +332,15 @@ def main() -> None:
         fc.legible(fig, 6.5 * 0.33)   # printed width in the paper (in); 4A-C at one printed size
         fig.savefig(join(out, "propagation_shift.png")); plt.close(fig)
     # 5B: long - short ISI, power and latency, per electrode
-    fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.4), layout="constrained")
+    fig, axes = plt.subplots(1, 2, figsize=(7.6, 3.2), layout="constrained")
     for ax, measure, label, ylabel in ((axes[0], "power", "Power", "Long − short ISI\n(Cohen's d units)"),
                                        (axes[1], "lat", "Latency", "Long − short ISI (ms)")):
         isi_stats = fc.roi_stats(contrast(d, "isi", "long", "short", measure, times["post"]), measure)
         isi_stats.to_csv(join(tab_dir, f"isi_{measure}_stats.csv"), index=False)
         fc.roi_dot_panel(ax, {label: isi_stats}, ylabel); ax.get_legend().remove()
         print(isi_stats[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
-    fc.legible(fig, 6.5 * 0.48)
+    fig.legend(*axes[0].get_legend_handles_labels(), loc="outside right center")   # the regions of 5B-C
+    fc.legible(fig, 6.5 * 0.6)
     fig.savefig(join(out, "isi_power_latency.png")); plt.close(fig)
     # S4: long - short and rare - frequent words (English sessions), power and latency, as 5B
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 2.8), layout="constrained")
@@ -406,28 +407,22 @@ def main() -> None:
     fig.savefig(join(out, "prestimulus_state_waveforms.png")); plt.close(fig)
 
     # 4C: event-by-event connectivity between regions against the two electrodes' latency difference (bins); per subject,
-    # r ~ latency difference + MNI distance, slopes t vs 0; dashed: r with distance held at the subject's mean (its slope)
+    # the slope of r on latency difference, t vs 0; r_dlat_dist: latency difference vs MNI distance across pairs (how much
+    # distance could stand in for timing)
     if len(pairs) and (pd.DataFrame(pairs).groupby("sub").size() >= 5).sum() >= 2:   # a null simulation has (almost) no responsive pairs
         pairs = pairs.dropna(subset=["dlat", "r"])   # electrodes without a mean latency
         pairs = pairs.assign(bin=np.minimum(pairs["dlat"] // DLAT_BIN_MS, 6) * DLAT_BIN_MS)
         by_bin = pairs.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem", "count"])
-        slopes = pairs.dropna(subset=["dist"]).groupby("sub").filter(lambda g: len(g) >= 5).groupby("sub").apply(lambda g: pd.Series(
-            np.linalg.lstsq(np.c_[np.ones(len(g)), g["dlat"] / 100, g["dist"] / 10], g["r"], rcond=None)[0][1:],
-            index=["per_100ms", "per_10mm"]))
+        slopes = pairs.groupby("sub").filter(lambda g: len(g) >= 5).groupby("sub").apply(
+            lambda g: pd.Series({"per_100ms": np.polyfit(g["dlat"] / 100, g["r"], 1)[0]}))
         tests = {k: ttest_1samp(v, 0) for k, v in slopes.items()}
         by_bin.assign(**{f"{k}_{m}": v for k, (t_, p_) in tests.items() for m, v in (("mean", slopes[k].mean()), ("t", t_), ("p", p_))},
                       n_slope=len(slopes), r_dlat_dist=pairs["dlat"].corr(pairs["dist"])   # how much distance could confound
                       ).to_csv(join(tab_dir, "connectivity_stats.csv"))
         print(f"[4C] {len(pairs)} pairs, {pairs['sub'].nunique()} subjects; r by latency difference:"); print(by_bin.round(4).to_string())
         print("; ".join(f"{k} {slopes[k].mean():.4f} (t = {t_:.2f}, p = {p_:.2g})" for k, (t_, p_) in tests.items()) + f"; {len(slopes)} subjects")
-        fixed = pairs.join(slopes["per_10mm"], on="sub", how="inner")
-        fixed = fixed.assign(r=fixed["r"] - fixed["per_10mm"] * (fixed["dist"] - fixed.groupby("sub")["dist"].transform("mean")) / 10)
-        by_bin_fixed = fixed.groupby(["bin", "sub"])["r"].mean().groupby("bin").agg(["mean", "sem"])
         fig, ax = plt.subplots(figsize=(4.6, 2.8), layout="constrained")
-        ax.errorbar(by_bin.index + DLAT_BIN_MS / 2, by_bin["mean"], by_bin["sem"], fmt="o-", color="k", ms=5, lw=1.2, label="Measured")
-        ax.errorbar(by_bin_fixed.index + DLAT_BIN_MS / 2 + 3, by_bin_fixed["mean"], by_bin_fixed["sem"], fmt="o--", color="0.55", ms=4,
-                    lw=1.2, label="Distance held fixed")
-        ax.legend(loc="upper right")
+        ax.errorbar(by_bin.index + DLAT_BIN_MS / 2, by_bin["mean"], by_bin["sem"], fmt="o-", color="k", ms=5, lw=1.2)
         ax.set_xticks(by_bin.index + DLAT_BIN_MS / 2, [f"{b:.0f}" + ("+" if b == by_bin.index.max() else "") if b % 50 == 0 else ""
                                                         for b in by_bin.index])
         ax.set(xlabel="Latency difference (ms)", ylabel="Event-by-event connectivity\n(r, same − different events)")

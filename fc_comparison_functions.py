@@ -389,7 +389,8 @@ def legible(fig: Any, print_width_in: float, pt: float = 7, title_pt: float = 8)
 
 def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str) -> None:
     """Several measures on one axis: one x category per measure ({label: roi_stats table}), in each a
-    cluster of lobe dots, across-subject mean +/- SEM, FDR stars above."""
+    cluster of lobe dots, across-subject mean +/- SEM, FDR stars stacked above (one star wide: neighbouring dots sit
+    closer than '***' is wide)."""
     for k, roi_table in enumerate(stats.values()):
         stats_by_roi = roi_table.set_index("roi")
         for j, lobe in enumerate(LOBES):
@@ -398,8 +399,8 @@ def roi_dot_panel(ax: Any, stats: dict[str, pd.DataFrame], ylabel: str) -> None:
             row = stats_by_roi.loc[f"B-{lobe}"]; x = k + (j - (len(LOBES) - 1) / 2) * 0.11
             ax.errorbar(x, row["mean"], yerr=row["sem"], fmt="o", ms=5, color=LOBE_COLORS[lobe], lw=1.2,
                         label=lobe.capitalize() if k == 0 else None)
-            ax.annotate(stars(float(row["q"])), (x, row["mean"] + row["sem"]), textcoords="offset points", xytext=(0, 2),
-                        ha="center", va="bottom")
+            ax.annotate("\n".join(stars(float(row["q"]))), (x, row["mean"] + row["sem"]), textcoords="offset points",
+                        xytext=(0, 1), ha="center", va="bottom", linespacing=0.45)
     ax.axhline(0, color="0.5", lw=0.8); ax.set_xticks(range(len(stats)), list(stats))
     ax.set_ylabel(ylabel)
     ax.legend(loc="best")

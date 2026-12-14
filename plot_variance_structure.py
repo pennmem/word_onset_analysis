@@ -21,11 +21,10 @@ is Cohen's d; both constants from all the session's events). Latency: cross-corr
   4. --recall (Fig. 6; responsive electrodes): recall predicted per region (mixed_models.R predict; logistic, DeHaan's 10 task
      terms) from the event's high-gamma power, its latency, the late-ISI power before it (LATE_ISI_MS, after the
      previous word's offset tail; as Fig. 5C) and the previous event's power, then the same plus word length and
-     frequency (English sessions); every predictor z-scored within session and region (log-odds per SD). Corrected for
-     measurement noise: estimates (and SEs) over the square root of their predictor's split-half reliability
-     (recall_reliability; Spearman's correction: log-odds per SD of the region's state).
+     frequency (English sessions); every predictor z-scored within session and region (log-odds per SD). B: each
+     predictor's reliability (recall_reliability), to read A (a noisier predictor shows a smaller coefficient).
   5. --recall (Fig. 5C): on the same region means, the partial r of the event's power (latency) with the late-ISI power
-     before it, the previous event's power (latency) partialled out, and vice versa; corrected for measurement noise.
+     before it, the previous event's power (latency) partialled out, and vice versa.
 -> figures/variance_structure/*.png (tables and model fits: results/variance_structure/)
 
     python plot_variance_structure.py [--from-csv] [--cores C] [--max-electrodes M]
@@ -257,7 +256,8 @@ def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
     """4. Reliability of the recall predictors (region means over responsive electrodes): per session x lobe
     (>= 2 electrodes), electrodes split into N_SPLITS random halves, serial-position and list means out; r between the
     halves' event power, latency (mean of the electrodes' latencies, the predictor) and late-ISI power, mean over the
-    splits. Per lobe: mean r over subjects, Spearman-Brown to the whole region (rel)."""
+    splits. Per lobe: mean r over subjects (r_half), stepped up to all the region's electrodes, the predictor's own
+    reliability: rel = 2 r / (1 + r) (Spearman-Brown; SEM by the delta method)."""
     templates, rng, rows = electrode_templates(save_root), np.random.default_rng(0), []
     for pkls, usable in usable_sessions(save_root):
         p = pkls["high_gamma"]; sub = str(p["sid"][0])
@@ -289,35 +289,29 @@ def recall_reliability(save_root: str, lobe_of: dict) -> pd.DataFrame:
                     rows.append({"subject": sub, "lobe": lb, "measure": m, "r": np.mean(r)})
     per_subject = pd.DataFrame(rows).groupby(["lobe", "measure", "subject"])["r"].mean()
     out = per_subject.groupby(["lobe", "measure"]).agg(r_half="mean", sem_half="sem", n_subjects="size").reset_index()
-    return out.assign(rel=lambda d: 2 * d["r_half"] / (1 + d["r_half"]),   # SEM through Spearman-Brown (delta method)
-                      rel_sem=lambda d: d["sem_half"] * 2 / (1 + d["r_half"]) ** 2)
+    return out.assign(rel=lambda d: 2 * d["r_half"] / (1 + d["r_half"]), rel_sem=lambda d: d["sem_half"] * 2 / (1 + d["r_half"]) ** 2)
 
 
 def recall_model_figure(tdir: str, out_dir: str) -> None:
     """4. Fig. 6 (recall_model.png): A, log-odds of recall per SD of each predictor of the brain model (word identity and
-    task controlling for the item and task terms), per region, corrected for measurement noise (estimate +/- SE over
-    the square root of the reliability; Wald z on the observed estimate, BH-FDR over regions); B, the reliability of power, latency
-    and late-ISI power
-    (mean +/- SEM over subjects). The word model (+ word length and frequency) is a supplement check, in
-    recall_model_stats.csv."""
+    task controlling for the item and task terms), per region (estimate +/- SE; Wald z, BH-FDR over regions); B, the
+    split-half r of power, latency and late-ISI power (mean +/- SEM over subjects). The word model (+ word length and
+    frequency) is a supplement check, in recall_model_stats.csv."""
     fixed = pd.read_csv(join(tdir, "recall_model_fixed.csv")).query("term != '(Intercept)'")
     fixed["p"] = 2 * tdist.sf(np.abs(fixed["est"] / fixed["se"]), np.inf)
     fixed["q"] = fixed.groupby(["model", "term"])["p"].transform(lambda p: multipletests(p, method="fdr_bh")[1])
     fixed = fixed.assign(roi="B-" + fixed["lobe"], mean=fixed["est"], sem=fixed["se"])
-    rel = pd.read_csv(join(tdir, "recall_reliability.csv")).set_index(["lobe", "measure"])["rel"]   # measurement noise
-    fixed["rel"] = [rel.get((lb, {"prev_power": "event_power"}.get(k, k)), 1.0) for lb, k in zip(fixed["lobe"], fixed["term"])]
-    fixed = fixed.assign(est_corrected=fixed["est"] / np.sqrt(fixed["rel"]), se_corrected=fixed["se"] / np.sqrt(fixed["rel"]))   # per SD of the region's state
     base = pd.read_csv(join(tdir, "behaviour.csv"))["recalled"].mean()   # recall rate over events (text: one SD from base to ...)
     to_p = lambda b: 1 / (1 + np.exp(-(np.log(base / (1 - base)) + b)))
-    fixed = fixed.assign(base_rate=base, recall_measured=to_p(fixed["est"]), recall_corrected=to_p(fixed["est_corrected"]))
+    fixed = fixed.assign(base_rate=base, recall_per_sd=to_p(fixed["est"]))
     fixed.to_csv(join(tdir, "recall_model_stats.csv"), index=False)
     print(fixed[["model", "term", "lobe", "nsub", "est", "se", "q"]].round(4).to_string(index=False))
     reliability = pd.read_csv(join(tdir, "recall_reliability.csv")).assign(roi=lambda d: "B-" + d["lobe"], mean=lambda d: d["rel"],
                                                                           sem=lambda d: d["rel_sem"], q=np.nan)
     fig, axes = plt.subplots(1, 2, figsize=(6.5, 3.0), width_ratios=(2, 1.3), layout="constrained")
-    brain = fixed[fixed["model"] == "brain"].assign(mean=lambda d: d["est_corrected"], sem=lambda d: d["se_corrected"])
+    brain = fixed[fixed["model"] == "brain"]
     fc.roi_dot_panel(axes[0], {PREDICTORS[k]: brain[brain["term"] == k] for k in RECALL_MODELS["brain"]}, "Log-odds of recall per SD")
-    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency", "late_isi")}, "Split-half reliability")
+    fc.roi_dot_panel(axes[1], {PREDICTORS[k]: reliability[reliability["measure"] == k] for k in ("event_power", "latency", "late_isi")}, "Reliability")
     axes[1].set_ylim(0, 1)
     handles, labels = axes[0].get_legend_handles_labels()
     for ax in axes:
@@ -342,10 +336,8 @@ def partial_r(a: np.ndarray, b: np.ndarray, c: np.ndarray) -> float:
 def state_figure(tdir: str, out_dir: str) -> None:
     """5. Fig. 5C (prestimulus_state.png): per session x region (recall_model.csv), the partial r of the event's power
     (latency) with the late-ISI power before it, the previous event's power (latency; same list) partialled out, and
-    vice versa; serial-position means out. Sessions -> subject x region, t vs 0, BH-FDR over regions (fc.roi_stats);
-    mean and SEM over the square root of both variables' reliability (recall_reliability; measured: *_measured)."""
+    vice versa; serial-position means out. Sessions -> subject x region, t vs 0, BH-FDR over regions (fc.roi_stats)."""
     table = pd.read_csv(join(tdir, "recall_model.csv"))
-    rel = pd.read_csv(join(tdir, "recall_reliability.csv")).set_index(["lobe", "measure"])["rel"]
     rows = []
     for (sub, _, lobe), g in table.groupby(["subject", "session", "lobe"]):
         g = g.set_index(["list", "sp"]); sp = g.index.get_level_values("sp")
@@ -360,18 +352,14 @@ def state_figure(tdir: str, out_dir: str) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(5.6, 4.0), sharey=True, layout="constrained")
     for ax, m in zip(axes, ("event_power", "latency")):
         stats = {}
-        for k, label, other in (("isi", "Late ISI", "late_isi"), ("prev", "Previous\nevent", m)):
+        for k, label in (("isi", "Late ISI"), ("prev", "Previous\nevent")):
             s = fc.roi_stats(by_lobe[by_lobe["measure"] == m], k)
-            s["rel_y"], s["rel_x"] = ([rel.get((roi[2:], v), np.nan) for roi in s["roi"]] for v in (m, other))
-            scale = np.sqrt(s["rel_y"] * s["rel_x"])
-            s = s.assign(mean_measured=s["mean"], sem_measured=s["sem"], mean=s["mean"] / scale, sem=s["sem"] / scale)
             s.to_csv(join(tdir, f"state_{k}_{m}_stats.csv"), index=False)
-            print("state", k, m); print(s[["roi", "n_subjects", "mean_measured", "mean", "sem", "q"]].round(3).to_string())
+            print("state", k, m); print(s[["roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
             stats[label] = s
         fc.roi_dot_panel(ax, stats, "Partial r with the response" if m == "event_power" else "")
         ax.set_title({"event_power": "Power", "latency": "Latency"}[m]); ax.get_legend().remove()
-    fig.legend(*axes[0].get_legend_handles_labels(), ncol=3, loc="outside upper center")
-    fc.legible(fig, 6.5 * 0.47)   # printed next to 5D
+    fc.legible(fig, 6.5 * 0.47)   # printed next to 5D; the region legend is in 5B
     fig.savefig(join(out_dir, "prestimulus_state.png")); plt.close(fig)
 
 
