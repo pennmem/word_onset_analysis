@@ -1,11 +1,21 @@
 # On hold / to do
 
+## Immediate instructions for setting up the repo (new computer)
+1. `git clone https://github.com/pennmem/word_onset_analysis` (or `git pull`); branch `main`.
+2. Python 3.12 venv: `pip install -r requirements.txt` (pandas, numpy, scipy, statsmodels, matplotlib, mne, ptsa,
+   nilearn, snakemake 9). R with `lme4`, `data.table`, `MASS`. `tectonic` for the paper (`brew install tectonic`).
+3. Edit `config/config.yaml` paths (`scratch_dir`, `bids_cache`, `word_norms`) for the new machine (macOS
+   `/Users/${USER}/...` by default).
+4. Paper: `cd paper && tectonic draft2.tex`. Its numbers are in the tracked results tables (`results/**/*.csv`,
+   force-added 2026-12-16; `results/` is otherwise ignored, so `git add -f` any new table a run creates).
+5. Rerunning anything needs the data: `run_streamed.sh` downloads from OpenNeuro (ds004789, ds004809, ds004865) and
+   computes the session caches (~8 h); then `caffeinate -is snakemake paper` (~25 h, mostly the variance fits).
+   Replots without the caches/pickles (`--from-pkl`, `curves.pkl`) are not possible on a new machine.
+
 ## Pick up here (2026-12-16, last day on the lab Mac)
 State: draft2 (`paper/draft2.tex`, compile `tectonic draft2.tex` in paper/) is the reframed paper on the real rerun with
 the screen fix (2026-12-15, `snakemake paper`, 31 h). Every cited number is from that run's CSVs. `results/` (24 GB) and
-the session caches are not in git: the small real tables (108 CSVs, 4.7 MB) are in
-`~/scratch/word_onset_analysis/results_tables_2026-12-16.tar.gz` on the lab Mac (copy it off; untar in the repo root
-to get `results/...`). Pre-screen-fix results: `<scratch>/backup_prescreenfix_2026-12-10/`. New machine: Python 3.12
+the session caches are not in git, except the 77 small real tables (force-added 2026-12-16). Pre-screen-fix results: `<scratch>/backup_prescreenfix_2026-12-10/`. New machine: Python 3.12
 (pandas, numpy, scipy, statsmodels, matplotlib, mne, ptsa, nilearn, snakemake 9), R (lme4, data.table, MASS),
 tectonic; paths in `config/config.yaml`; data on OpenNeuro (ds004789 FR1, ds004809 catFR1, ds004865 pyFR).
 
