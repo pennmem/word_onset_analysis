@@ -36,6 +36,7 @@ Open, from the 2026-12-16 revision list (framing/wording is done; these are not)
   real parietal / temporal +0.015 / +0.020 stars in Fig. 2A are not a response (text says "changed little").
   Power plant's 5C previous-event r 0.12 = recall gain x neighbouring-recall correlation (planted); its late-ISI
   +0.009 = filter leakage from the planted buffer.
+- Pipeline time: a full plot-stage rerun is ~25-31 h, nearly all the variance model (12 lme4 fits, 73 CPU-h; frontal and temporal power 4.3 M rows, 16-18 h each, ~11 GB each, so 3 at a time on 32 GB). Compute (download + Hilbert) is ~8 h, only when preprocessing changes. Largest-first scheduling is in (2026-12-16). Next: (1) time one small region with and without lmerControl calc.derivs (the Hessian behind the share CIs) to see its cost; (2) try MixedModels.jl (Julia, same model, typically much faster on large crossed random effects): validate shares on one region against components.csv.
 - Older open decisions: Fig. 4B wording; "task <= 3%" definition (which terms); DENYLIST of 22 sessions; save the
   word random-intercept SD from a recall refit; He 2013 next to 5D in the Discussion (cited in the Introduction).
 

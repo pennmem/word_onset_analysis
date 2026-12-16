@@ -27,6 +27,8 @@ if (mode == "variance") {
   suppressMessages({library(parallel); library(MASS)})
   trials <- add_terms(fread(file.path(path, "trials.csv")))
   jobs <- CJ(lobe = unique(trials$lobe), band = c("high_gamma", "latency"))
+  jobs[, n := mapply(function(l, b) trials[lobe == l & is.finite(get(b)) & (b == "latency" | in_power), .N], lobe, band)]
+  setorder(jobs, -n)   # largest fits first, each worker takes the next free one (fit time grows with rows)
   fits <- mclapply(seq_len(nrow(jobs)), function(i) {
     lobe_name <- jobs$lobe[i]; band <- jobs$band[i]
     rows <- trials[lobe == lobe_name & is.finite(get(band)) & (band == "latency" | in_power)]   # latency: its own electrodes
@@ -46,7 +48,7 @@ if (mode == "variance") {
            lobe = lobe_name, band = band, n = nrow(rows), nsub = uniqueN(rows$subject), nel = uniqueN(rows$electrode))],
          cov = data.table(term = rep(terms, length(terms)), term2 = rep(terms, each = length(terms)),
                           cov = as.vector(share_cov), lobe = lobe_name, band = band))
-  }, mc.cores = min(nrow(jobs), cores))
+  }, mc.cores = min(nrow(jobs), cores), mc.preschedule = FALSE)
   fits <- Filter(is.list, fits)
   for (part in c("components", "cov"))
     fwrite(rbindlist(lapply(fits, `[[`, part)), file.path(path, if (part == "cov") "components_cov.csv" else "components.csv"))
