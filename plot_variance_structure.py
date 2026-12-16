@@ -2,7 +2,7 @@
 
 Reads compute.py's power pickles (alpha, high gamma). Every figure's rules (event_mask, imported by the other plot
 scripts): scored lists, serial position 2 on (position 1 follows the countdown, with no ISI before it), outlier
-events dropped per electrode (whole-clip high-gamma peak, log event high-gamma or alpha power > OUTLIER_MAD x MAD).
+events dropped per electrode (log high-gamma or alpha power of the word-on or word-off window > OUTLIER_MAD x MAD).
 Random electrode halves: N_SPLITS of them, results averaged over the splits.
 Power: the event's power minus the session's mean ISI power, over the pooled SD of Cohen's d (its mean over events
 is Cohen's d; both constants from all the session's events). Latency: cross-correlation (xcorr_latency).

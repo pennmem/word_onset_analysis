@@ -258,6 +258,7 @@ def main() -> None:
 
     for name, split, lobes, conds, period, shifts, title, print_width in WAVES:
         grid = len(lobes) > 2
+        xmax = 800 if split == "region" else 1000   # S1: a late temporal spike past 800 ms (outside every tested window)
         fig, axes = plt.subplots(2 if grid else 1, 3 if grid else len(lobes), figsize=(11, 6.4 if split == "region" else 4.6) if grid else (5.5 * len(lobes), 3.8),
                                  sharey=True, layout="constrained", squeeze=False)
         for ax, lb, shift in zip(axes.ravel(), lobes, shifts):
@@ -273,6 +274,8 @@ def main() -> None:
                 curves, mean_isi = np.stack(lobe_curves.loc[k, "curve"].to_list()), lobe_curves.loc[k, "isi"].mean()
                 mu, se = curves.mean(0), curves.std(0, ddof=1) / np.sqrt(len(curves))
                 x = times[period] + (mean_isi if shift else 0)
+                drawn = (x <= xmax) if period != "pre" else slice(None)
+                x, mu, se = x[drawn], mu[drawn], se[drawn]
                 ax.plot(x, mu, color=color, lw=1.6, label=f"{mean_isi:.0f} ms" if split == "isi_q" else
                         f"{k} ({lobe_curves.loc[k, 'cond_lat'].mean():.0f} ms)" if split == "held_lat" else
                         f"{k.removesuffix(' gyrus').removesuffix(' cortex').removesuffix(' lobule')} ({len(curves)})")
@@ -283,7 +286,7 @@ def main() -> None:
             if period == "both":
                 ax.axvspan(-100, 0, color="w", zorder=3)
             if period != "pre":
-                ax.set_xlim(-700 if period == "both" else 0, 1000)
+                ax.set_xlim(-700 if period == "both" else 0, xmax)
             nsub = lobe_curves.index.get_level_values("sub").nunique()
             if split != "isi_q":   # S3: one region, titled once below
                 ax.set_title({"isi": f"{lb.capitalize()}, by ISI length", "held_lat": f"{lb.capitalize()}, by latency\nat the other half"}.get(
@@ -377,15 +380,16 @@ def main() -> None:
     print("state gap"); print(gap_stats[["measure", "roi", "n_subjects", "mean", "sem", "q"]].round(3).to_string())
     # 5D: the word by late-ISI power at the other half (left) | the high - low gap after word onset, and (dashed) the gap the
     # same distance before the late-ISI window, mirrored about its centre: the fade without a word (right); one row per region
-    fig, axes = plt.subplots(len(STATE_LOBES), 2, figsize=(6.5, 3.2 * len(STATE_LOBES)), width_ratios=(1.3, 1),
+    fig, axes = plt.subplots(len(STATE_LOBES), 2, figsize=(6.5, 4.3 * len(STATE_LOBES)), width_ratios=(1.3, 1),   # printed as tall as 5C beside it
                              layout="constrained", squeeze=False)
     for (ax, ax_gap), lb in zip(axes, STATE_LOBES):
         if not all(("state", lb, c) in subj_curves.index for c in ("high", "low")):   # e.g. a null simulation
             continue
         for cond, color in (("high", "C3"), ("low", "C0")):
             curves = np.stack(subj_curves.loc[("state", lb, cond), "curve"].to_list())
-            mu, se = curves.mean(0), curves.std(0, ddof=1) / np.sqrt(len(curves))
-            ax.plot(times["both"], mu, color=color, label=cond); ax.fill_between(times["both"], mu - se, mu + se, color=color, alpha=0.2, lw=0)
+            shown = times["both"] <= 600   # the y range from the drawn stretch only
+            mu, se = curves.mean(0)[shown], (curves.std(0, ddof=1) / np.sqrt(len(curves)))[shown]
+            ax.plot(times["both"][shown], mu, color=color, label=cond); ax.fill_between(times["both"][shown], mu - se, mu + se, color=color, alpha=0.2, lw=0)
         ax.axhline(0, color="0.5", lw=0.6); ax.axvline(0, color="0.5", lw=0.8, ls="--")
         ax.axvspan(-100, 0, color="w", zorder=3); ax.axvspan(*STATE_MS, color="0.9", zorder=0)
         ax.set(xlim=(-700, 600), xlabel="Time from word onset (ms)", ylabel=YLAB)

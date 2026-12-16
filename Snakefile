@@ -8,7 +8,7 @@
 #   caffeinate -is snakemake paper | simulations        # one branch
 #   snakemake --config smokescreen=true                 # plot stages on smokescreen_n_subjects of the cache
 #   snakemake -n                                        # dry run
-import os, sys
+import os, shutil, sys
 
 configfile: "config/config.yaml"
 workdir: workflow.basedir
@@ -94,7 +94,7 @@ rule paper:          # copy the paper's figures (config paper_figures), recompil
         if not SMOKE:
             for name, path in config["paper_figures"].items():
                 shell(f"cp figures/{path} paper/img/{name}.png")
-            shell("cd paper && tectonic --keep-logs draft2.tex")
+            shell(f"cd paper && {shutil.which('tectonic') or '/opt/homebrew/bin/tectonic'} --keep-logs draft2.tex")   # not on snakemake's PATH
 
 rule simulations:    # one composite per paper figure, a column per simulation: figures/simulations/composite/<figure>.png
     input: expand(f"{DONE}/{{tag}}/{{stage}}", tag=SIMS, stage=SIM_STAGES)

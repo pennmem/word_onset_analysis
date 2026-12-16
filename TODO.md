@@ -1,5 +1,44 @@
 # On hold / to do
 
+## Pick up here (2026-12-16, last day on the lab Mac)
+State: draft2 (`paper/draft2.tex`, compile `tectonic draft2.tex` in paper/) is the reframed paper on the real rerun with
+the screen fix (2026-12-15, `snakemake paper`, 31 h). Every cited number is from that run's CSVs. `results/` (24 GB) and
+the session caches are not in git: the small real tables (108 CSVs, 4.7 MB) are in
+`~/scratch/word_onset_analysis/results_tables_2026-12-16.tar.gz` on the lab Mac (copy it off; untar in the repo root
+to get `results/...`). Pre-screen-fix results: `<scratch>/backup_prescreenfix_2026-12-10/`. New machine: Python 3.12
+(pandas, numpy, scipy, statsmodels, matplotlib, mne, ptsa, nilearn, snakemake 9), R (lme4, data.table, MASS),
+tectonic; paths in `config/config.yaml`; data on OpenNeuro (ds004789 FR1, ds004809 catFR1, ds004865 pyFR).
+
+Open, from the 2026-12-16 revision list (framing/wording is done; these are not):
+- Exclusions (item 11): say in Methods which exclusions follow lab convention or were fixed before the main contrasts
+  (first position, unscored lists, pairs > 20 mm, flat channels, < 500 Hz, line-noise sessions); `% TODO` in Events.
+- ISI text: Methods says 750-1000 ms; 142 FR1/catFR1 sessions (49 subjects, R1275D-R1425D, all 8 sites; R1374T,
+  R1406M, R1415T have both kinds) run flat 775-1190 ms, and all 76 pyFR sessions are 800-1200 (2026-12-15 look at
+  `results/variability/trials_high_gamma.csv`). Write the per-session ranges to a pipeline CSV, then fix the text.
+  Riley called them outliers; the flat, hard-edged distribution says design. Optional check: long - short ISI
+  (Fig. 5A-B) by session type.
+- Waveform cut-off: S1 drawn to 800 ms (`plot_timing` xmax); single-event spikes remain at 650-780 ms (precentral,
+  supramarginal, lateral occipital, amygdala), and 4A / 5A show one at ~700 ms. Cleanest: draw S1, 4A, 5A to 600 ms
+  (the analysis window, as 5D). Cause: the screen is on window power (0-600 ms and the equal word-off window), so
+  transients after 600 ms pass; numbers unaffected.
+- Primary / secondary outcomes (items 6, 13; planning-app feedback, not adopted: the study is done). If wanted:
+  gate = event share of high-gamma power with 95% CI (all regions pass: 8-23% outside occipital, delta-method CIs
+  tiny); one BH family over regions for the occipital delay passed on, late-ISI -> power partial r and the recall
+  power coefficient (2026-12-16 quick run: all q < .01 except hippocampus timing q = .18, frontal timing q = .015).
+  A likelihood-ratio test of the event term needs refits without it (~1-1.5 days; frontal / temporal power 16-18 h).
+- Robustness (item 12, as time allows): other response windows; peak / onset latency instead of cross-correlation;
+  task variant and site as model terms; permutation null for the connectivity slope.
+- Fig. 2C-D (item 15): mask sparse coverage or add a subject-count map; the maps show no uncertainty.
+- Optional (items 16, 17): pre-word power -> recall without the response in the model (only if a stimulation-timing
+  implication stays); preregistered replication of the facets in subjects recorded after the dataset cutoff.
+- Simulation check (2026-12-16): no sim bias accounts for a reported result (timing / 5C / recall biases < 1 ms or
+  < 0.01 r, or the planted signal). Δ word: the equal sim gives ~+0.01 outside occipital with no response, so the
+  real parietal / temporal +0.015 / +0.020 stars in Fig. 2A are not a response (text says "changed little").
+  Power plant's 5C previous-event r 0.12 = recall gain x neighbouring-recall correlation (planted); its late-ISI
+  +0.009 = filter leakage from the planted buffer.
+- Older open decisions: Fig. 4B wording; "task <= 3%" definition (which terms); DENYLIST of 22 sessions; save the
+  word random-intercept SD from a recall refit; He 2013 next to 5D in the Discussion (cited in the Introduction).
+
 ## On hold
 - **Alpha vs high gamma across electrodes (2026-12-11).** Former panel S1B (`alpha_hg_across_electrodes.png`): alpha and high gamma agree on where an electrode responds more than on its sign. Dropped from the paper (alpha is not in the Results); revisit if alpha returns.
 - **Late-ISI power -> latency (2026-12-11).** Quick look on the 12-08 recall table (region means, pre-screen-fix): late-ISI partial r with latency -0.016 to +0.006 vs +0.05 to +0.12 with power; previous latency -> latency +0.006 to +0.014 (frontal, temporal p < .01 uncorrected). Done the same day: Fig. 5C (plot_variance_structure state_figure), reliability-corrected.

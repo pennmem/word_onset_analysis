@@ -32,6 +32,8 @@ from nilearn import datasets, plotting, surface
 from scipy.spatial import cKDTree
 from tqdm.auto import tqdm
 
+import project_paths
+
 import fc_comparison_functions as fc
 from compute import power_dir
 from plot_latency import responsive
@@ -151,8 +153,12 @@ def site_table(el: pd.DataFrame) -> pd.DataFrame:
 
 def counts_table(el: pd.DataFrame, sites: pd.DataFrame) -> pd.DataFrame:
     """The cohort, then per lobe and overall ('all'): subjects, electrodes, increasing / decreasing electrodes and shares."""
+    sex = pd.concat(pd.read_csv(f, sep="\t") for f in project_paths.get("bids_cache").glob("ds*/participants.tsv"))
+    sex = sex.assign(sub=sex["participant_id"].str.removeprefix("sub-")).drop_duplicates("sub").set_index("sub")["sex"]
+    sex = sex.reindex(el["sub"].unique())   # the OpenNeuro participants files (FR1, catFR1, pyFR)
     cohort = pd.DataFrame({"subjects": el["sub"].nunique(), "sessions": el["file"].nunique(),
-                           "electrodes": len(el.drop_duplicates(["sub", "label"]))}, index=["cohort"])
+                           "electrodes": len(el.drop_duplicates(["sub", "label"])),
+                           "female": (sex == "F").sum(), "male": (sex == "M").sum()}, index=["cohort"])
     by_lobe = pd.concat([sites.assign(lobe="all"), sites]).groupby("lobe").agg(
         subjects=("sub", "nunique"), electrodes=("label", "size"),
         increase=("direction", lambda v: (v == 1).sum()), decrease=("direction", lambda v: (v == -1).sum())).reindex(["all", *fc.LOBES])
